@@ -29,6 +29,9 @@ export const ROUTES = [
   ['PATCH', 'students/:id', students.update, STAFF],
   ['POST', 'students/:id/reset-password', students.resetPassword, ADMIN],
 
+  ['GET', 'students/:id/ledger', money.getLedger, 'any'],
+  ['POST', 'students/:id/ledger', money.addLedgerEntry, ADMIN],
+  ['GET', 'money/summary', money.summary, ADMIN],
   ['GET', 'installments', money.listInstallments, 'any'],
   ['POST', 'installments', money.saveInstallments, ADMIN],
 
