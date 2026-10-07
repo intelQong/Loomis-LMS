@@ -36,13 +36,16 @@ function wrap(db) {
 }
 
 // Calls the Pages Function the way the runtime does and returns { status, body, cookie }.
+let nextIp = 1;
+
 export function client(onRequest, env, origin = 'https://lms.test') {
   let cookie = '';
+  const ip = `10.0.0.${nextIp++}`; // each client is its own visitor for rate limiting
   return {
     get cookie() { return cookie; },
     set cookie(v) { cookie = v; },
     async call(method, pathname, body) {
-      const headers = { 'Content-Type': 'application/json', Origin: origin };
+      const headers = { 'Content-Type': 'application/json', Origin: origin, 'CF-Connecting-IP': ip };
       if (cookie) headers.Cookie = cookie;
       const res = await onRequest({
         request: new Request(origin + pathname, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }),

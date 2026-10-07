@@ -30,7 +30,31 @@ FROM (
 ) u
 WHERE u.gap <> 0;
 
-ALTER TABLE notifications ADD COLUMN target_course_id TEXT DEFAULT '';
+-- Notifications gain a 'course' audience. SQLite cannot alter a CHECK constraint,
+-- so the table is rebuilt (nothing references it by foreign key).
+CREATE TABLE notifications_v2 (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  target_type TEXT NOT NULL CHECK (target_type IN ('all', 'individual', 'assigned', 'course')),
+  target_user_id TEXT DEFAULT '',
+  target_faculty_id TEXT DEFAULT '',
+  target_course_id TEXT DEFAULT '',
+  sent_by TEXT NOT NULL,
+  sender_role TEXT NOT NULL,
+  image_url TEXT DEFAULT '',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(sent_by) REFERENCES users(id) ON DELETE CASCADE
+);
+INSERT INTO notifications_v2 (id, title, body, target_type, target_user_id, target_faculty_id, sent_by, sender_role, image_url, created_at)
+SELECT id, title, body, target_type, target_user_id, target_faculty_id, sent_by, sender_role, image_url, created_at FROM notifications;
+DROP TABLE notifications;
+ALTER TABLE notifications_v2 RENAME TO notifications;
+CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_target_user ON notifications(target_type, target_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_target_faculty ON notifications(target_type, target_faculty_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_target_course ON notifications(target_type, target_course_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_sent_by ON notifications(sent_by, created_at DESC);
 
 -- Previously created at runtime by the API.
 CREATE TABLE IF NOT EXISTS site_settings (

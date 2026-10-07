@@ -121,3 +121,53 @@ export async function resetPassword({ request, env }, user, { id }) {
   await logAction(env, user, 'RESET_PASSWORD', `Reset password for ${student.email}`, student.id);
   return json({ ok: true });
 }
+
+// 'YYYY-MM-DD' plus n months, clamped to the month's last day (Jan 31 + 1 → Feb 28).
+export function addMonths(isoDate, n) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + n, 1));
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(d, lastDay));
+  return first.toISOString().slice(0, 10);
+}
+
+// Even split; the rounding remainder goes on the last installment.
+export function splitPlan(total, count, firstDue) {
+  const base = Math.floor(total / count);
+  return Array.from({ length: count }, (_, i) => ({
+    dueDate: addMonths(firstDue, i),
+    amount: i === count - 1 ? total - base * (count - 1) : base
+  }));
+}
+
+// Approves a pending signup and sets it up — courses, faculty, schedule, optional plan —
+// in one atomic batch.
+export async function approve({ request, env }, user, { id }) {
+  const student = await loadStudentFor(env, user, id);
+  if (student.status !== 'pending') throw httpError('Only pending students can be approved.', 409);
+  const body = await readJson(request);
+  const courseIds = normalizeCourseIds(body.courses ?? (student.courses || student.course));
+  if (courseIds.length === 0) throw httpError('Choose at least one course.', 400, 'courses');
+  const fees = totalCourseFee(courseIds);
+  const assignedFacultyId = await validFacultyId(env, body.assignedFacultyId);
+
+  const statements = [env.DB.prepare(`UPDATE users SET status = 'active', course = ?, courses = ?, fees_charged = ?, assigned_faculty_id = ?,
+      class_days = ?, class_time = ?, enrolled_date = ?, updated_at = ? WHERE id = ?`)
+    .bind(courseIds[0], JSON.stringify(courseIds), fees, assignedFacultyId, text(body.classDays, 80), text(body.classTime, 40),
+      centerToday(env.CENTER_TZ), new Date().toISOString(), student.id)];
+
+  const plan = body.installments;
+  if (plan) {
+    const count = Number(plan.count);
+    if (!Number.isInteger(count) || count < 1 || count > 24) throw httpError('Installments must be between 1 and 24.', 400, 'installmentCount');
+    if (!isIsoDate(plan.firstDue)) throw httpError('Choose the first due date.', 400, 'firstDue');
+    statements.push(env.DB.prepare('DELETE FROM installments WHERE user_id = ?').bind(student.id));
+    for (const inst of splitPlan(fees, count, plan.firstDue)) {
+      statements.push(env.DB.prepare('INSERT INTO installments (id, user_id, amount, due_date, description) VALUES (?, ?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), student.id, inst.amount, inst.dueDate, ''));
+    }
+  }
+  await env.DB.batch(statements);
+  await logAction(env, user, 'APPROVE_STUDENT', `Approved ${student.email} for ${courseIds.join(', ')}${plan ? ` with a ${plan.count}-part plan` : ''}`, student.id);
+  return json({ student: serializeUser(await findUser(env, student.id)) });
+}
