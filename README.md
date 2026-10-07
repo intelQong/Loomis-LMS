@@ -41,9 +41,9 @@ Loomis LMS runs the daily operations of an ELT / test-prep center (IELTS, PTE, s
 |---|---|
 | ![Student list](docs/screenshots/students.png) | ![Sign in](docs/screenshots/login.png) |
 
-| Faculty: today (phone) | Faculty: marking attendance (phone) |
-|---|---|
-| <img src="docs/screenshots/faculty-today.png" width="300" alt="Faculty today view"> | <img src="docs/screenshots/faculty-roster.png" width="300" alt="Attendance roster"> |
+| Faculty: today (phone) | Faculty: marking attendance | Student: home |
+|---|---|---|
+| <img src="docs/screenshots/faculty-today.png" width="250" alt="Faculty today view"> | <img src="docs/screenshots/faculty-roster.png" width="250" alt="Attendance roster"> | <img src="docs/screenshots/student-home.png" width="250" alt="Student home"> |
 
 ## What it does
 

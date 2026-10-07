@@ -261,6 +261,68 @@ async function runTests() {
   assert.equal(logoutRes.status, 200, 'Logout failed');
   passed++;
 
+  // 7. Redesign: ledger, permissions, onboarding, course messages, XSS
+  console.log('\n🔹 7. Testing ledger, permissions, onboarding and hostile input...');
+  const call = async (cookie, method, path, body) => {
+    const res = await fetch(`${BASE_URL}/api/${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, ...(cookie ? { Cookie: cookie } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const setCookie = res.headers.get('set-cookie');
+    return { status: res.status, body: await res.json().catch(() => null), cookie: setCookie ? setCookie.split(';')[0] : '' };
+  };
+  const stamp = Date.now();
+  const check = (cond, msg) => { assert.ok(cond, msg); passed++; };
+
+  // Hostile name round-trips as a literal string.
+  const xssName = '<img src=x onerror=alert(1)>';
+  let r = await call('', 'POST', 'auth/signup', { firstName: xssName, lastName: 'X', email: `xss-${stamp}@example.com`, password: 'password123', courses: ['ielts-regular'] });
+  check(r.status === 200, 'XSS-named signup accepted as data');
+  r = await call(sessionCookie, 'GET', 'students');
+  const xssStudent = r.body.students.find(s => s.email === `xss-${stamp}@example.com`);
+  check(xssStudent.firstName === xssName, 'XSS name is returned verbatim, not sanitized into markup');
+
+  // One-step approval with a 3-part plan.
+  r = await call(sessionCookie, 'POST', `students/${xssStudent.id}/approve`, { courses: ['ielts-regular'], classDays: 'Sat, Mon', classTime: '5:00 PM', installments: { count: 3, firstDue: '2099-01-01' } });
+  check(r.status === 200 && r.body.student.status === 'active', 'approve activates the student');
+  r = await call(sessionCookie, 'GET', `installments?userId=${xssStudent.id}`);
+  check(r.body.installments.length === 3 && r.body.installments.reduce((a, i) => a + i.amount, 0) === 7000, 'plan splits the full fee');
+
+  // Duplicate email on admin create → 409.
+  r = await call(sessionCookie, 'POST', 'students', { firstName: 'Dup', lastName: 'Licate', email: `xss-${stamp}@example.com`, password: 'password123', courses: ['ielts-regular'] });
+  check(r.status === 409, 'duplicate email returns 409');
+
+  // Ledger: payment, overpayment refused, correction needs a note.
+  r = await call(sessionCookie, 'POST', `students/${xssStudent.id}/ledger`, { kind: 'payment', amount: 2000, method: 'Cash' });
+  check(r.status === 201 && r.body.balance === 5000, 'payment lowers the balance');
+  r = await call(sessionCookie, 'POST', `students/${xssStudent.id}/ledger`, { kind: 'payment', amount: 999999 });
+  check(r.status === 400, 'overpayment refused');
+  r = await call(sessionCookie, 'POST', `students/${xssStudent.id}/ledger`, { kind: 'correction', amount: 100 });
+  check(r.status === 400, 'correction without a reason refused');
+  r = await call(sessionCookie, 'GET', `students/${xssStudent.id}/ledger`);
+  check(r.body.entries.length === 1 && r.body.balance === 5000, 'ledger shows one entry and the balance');
+
+  // Faculty can't reach a student who isn't theirs.
+  r = await call(sessionCookie, 'POST', 'students', { firstName: 'Fac', lastName: 'Ulty', email: `fac-${stamp}@example.com`, password: 'password123', courses: ['ielts-regular'] });
+  await call(sessionCookie, 'PATCH', `admin/users/${r.body.student.id}`, { role: 'faculty' });
+  const fac = await call('', 'POST', 'auth/login', { email: `fac-${stamp}@example.com`, password: 'password123' });
+  check(fac.status === 200, 'promoted faculty can sign in');
+  check((await call(fac.cookie, 'GET', `students/${xssStudent.id}/ledger`)).status === 403, 'faculty blocked from another teacher\'s student ledger');
+  check((await call(fac.cookie, 'POST', 'attendance', { records: [{ studentId: xssStudent.id, date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), status: 'present' }] })).status === 403, 'faculty blocked from marking another teacher\'s student');
+  check((await call(fac.cookie, 'POST', `students/${xssStudent.id}/ledger`, { kind: 'payment', amount: 1 })).status === 403, 'faculty cannot record payments');
+
+  // Course-targeted message reaches enrolled students only.
+  r = await call(sessionCookie, 'POST', 'notifications', { targetType: 'course', targetCourseId: 'pte-academic', title: `PTE only ${stamp}`, body: 'Hello PTE' });
+  check(r.status === 201, 'course message sent');
+  const xssLogin = await call('', 'POST', 'auth/login', { email: `xss-${stamp}@example.com`, password: 'password123' });
+  r = await call(xssLogin.cookie, 'GET', 'notifications');
+  check(!r.body.notifications.some(n => n.title === `PTE only ${stamp}`), 'IELTS student does not see a PTE message');
+
+  // Hostile URLs refused server-side.
+  r = await call(sessionCookie, 'POST', 'services', { name: 'Bad', url: 'javascript:alert(1)' });
+  check(r.status === 400, 'javascript: link refused');
+
   console.log(`\n🎉 ALL ${passed} VERIFICATION CHECKS PASSED WITH 100% SUCCESS!`);
 }
 
