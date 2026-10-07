@@ -2,6 +2,7 @@
 import { json, httpError, readJson, required, oneOf, isIsoDate, positiveInt, text, logAction } from './http.js';
 import { loadStudentFor } from './students.js';
 import { USER_SELECT } from './users.js';
+import { centerToday } from './time.js';
 
 function serializeInstallment(row) {
   return { id: row.id, amount: row.amount || 0, dueDate: row.due_date, description: row.description || '', createdAt: row.created_at };
@@ -18,7 +19,7 @@ export async function listInstallments({ env }, user, params, url) {
   }
   const student = await loadStudentFor(env, user, requested || user.id);
   const { results } = await env.DB.prepare('SELECT * FROM installments WHERE user_id = ? ORDER BY due_date ASC').bind(student.id).all();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = centerToday(env.CENTER_TZ);
   return json({ installments: allocateInstallments(results.map(serializeInstallment), student.ledger_credited, today) });
 }
 
@@ -132,7 +133,7 @@ export async function addLedgerEntry({ request, env }, user, { id }) {
 
 // Collected in a date range, plus who owes what right now (for the desk and Money page).
 export async function summary({ env }, user, params, url) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = centerToday(env.CENTER_TZ);
   const from = isIsoDate(url.searchParams.get('from')) ? url.searchParams.get('from') : `${today.slice(0, 7)}-01`;
   const to = isIsoDate(url.searchParams.get('to')) ? url.searchParams.get('to') : today;
   const collected = await env.DB.prepare(`

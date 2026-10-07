@@ -3,6 +3,7 @@ import { json, httpError, readJson, required, oneOf, text, isIsoDate, clientIp, 
 import { normalizeEmail, createPasswordHash, validatePasswordStrength, assertRateLimit, RATE_LIMITS, generateStudentId, setPassword } from './auth.js';
 import { normalizeCourseIds, totalCourseFee } from './catalog.js';
 import { USER_SELECT, serializeUser, findUser } from './users.js';
+import { centerToday } from './time.js';
 
 export const STUDENT_STATUSES = ['pending', 'active', 'suspended'];
 
@@ -57,7 +58,7 @@ export async function create({ request, env }, user) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'student', 'active', ?, ?, ?, ?, ?, ?)
   `).bind(id, firstName, lastName, email, text(body.phone, 40), courseIds[0], JSON.stringify(courseIds),
     text(body.studentId, 40) || generateStudentId(), assignedFacultyId, hash, salt, totalCourseFee(courseIds),
-    body.enrolledDate || new Date().toISOString().slice(0, 10), text(body.classDays, 80), text(body.classTime, 40)).run();
+    body.enrolledDate || centerToday(env.CENTER_TZ), text(body.classDays, 80), text(body.classTime, 40)).run();
 
   await logAction(env, user, 'CREATE_STUDENT', `Created student ${email}`, id);
   return json({ student: serializeUser(await findUser(env, id)) }, 201);

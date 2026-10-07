@@ -37,6 +37,8 @@ export const ROUTES = [
 
   ['GET', 'attendance', attendance.list, 'any'],
   ['POST', 'attendance', attendance.save, STAFF],
+  ['GET', 'attendance/today', attendance.today, STAFF],
+  ['GET', 'attendance/alerts', attendance.alerts, STAFF],
 
   ['GET', 'notifications', comms.listNotifications, 'any'],
   ['POST', 'notifications', comms.createNotification, STAFF],

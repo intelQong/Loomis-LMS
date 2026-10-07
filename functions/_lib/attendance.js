@@ -1,5 +1,7 @@
 // Daily attendance.
 import { json, httpError, readJson, required, oneOf, text, isIsoDate, logAction } from './http.js';
+import { centerToday, centerWeekday, classDayTokens, daysAgo } from './time.js';
+import { normalizeCourseIds } from './catalog.js';
 
 export const ATTENDANCE_STATUSES = ['present', 'absent', 'late', 'excused'];
 
@@ -34,7 +36,7 @@ export async function save({ request, env }, user) {
     .bind(...ids).all();
   const known = new Map(students.map(s => [s.id, s]));
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = centerToday(env.CENTER_TZ);
   const now = new Date().toISOString();
   const statements = records.map(record => {
     const studentId = String(record.studentId || '').trim();
@@ -55,4 +57,40 @@ export async function save({ request, env }, user) {
   await env.DB.batch(statements);
   await logAction(env, user, 'SAVE_ATTENDANCE', `Saved ${records.length} attendance record(s) for ${today}`);
   return json({ ok: true, saved: records.length });
+}
+
+// Classes meeting today: active students grouped by (primary course, class time) whose
+// class days include today's weekday in the center's timezone.
+export async function today({ env }, user) {
+  const date = centerToday(env.CENTER_TZ);
+  const weekday = centerWeekday(env.CENTER_TZ);
+  const scope = user.role === 'faculty' ? 'AND assigned_faculty_id = ?' : '';
+  const { results: students } = await env.DB.prepare(`SELECT id, course, courses, class_days, class_time FROM users
+    WHERE role = 'student' AND status = 'active' ${scope} ORDER BY class_time, first_name`).bind(...(user.role === 'faculty' ? [user.id] : [])).all();
+  const { results: marked } = await env.DB.prepare('SELECT student_id, course_id FROM attendance_records WHERE date = ?').bind(date).all();
+  const markedKeys = new Set(marked.map(m => `${m.student_id}|${m.course_id}`));
+
+  const groups = new Map();
+  for (const s of students) {
+    if (!classDayTokens(s.class_days).includes(weekday)) continue;
+    const courseId = normalizeCourseIds(s.courses || s.course)[0] || '';
+    const key = `${courseId}|${s.class_time || ''}`;
+    if (!groups.has(key)) groups.set(key, { courseId, classTime: s.class_time || '', studentIds: [] });
+    groups.get(key).studentIds.push(s.id);
+  }
+  const classes = [...groups.values()].map(g => ({ ...g, marked: g.studentIds.every(id => markedKeys.has(`${id}|${g.courseId}`)) }));
+  return json({ date, weekday, classes });
+}
+
+// Students absent 3+ times in the last 14 days (faculty: their own students only).
+export async function alerts({ env }, user) {
+  const date = centerToday(env.CENTER_TZ);
+  const scope = user.role === 'faculty' ? 'AND users.assigned_faculty_id = ?' : '';
+  const { results } = await env.DB.prepare(`
+    SELECT users.id AS student_id, users.first_name, users.last_name, COUNT(*) AS absences, MAX(attendance_records.date) AS last_absent
+    FROM attendance_records JOIN users ON users.id = attendance_records.student_id
+    WHERE attendance_records.status = 'absent' AND attendance_records.date > ? AND users.status = 'active' ${scope}
+    GROUP BY users.id HAVING COUNT(*) >= 3 ORDER BY absences DESC`)
+    .bind(daysAgo(date, 14), ...(user.role === 'faculty' ? [user.id] : [])).all();
+  return json({ alerts: results.map(r => ({ studentId: r.student_id, name: `${r.first_name} ${r.last_name}`, absences: r.absences, lastAbsent: r.last_absent })) });
 }
