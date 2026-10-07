@@ -21,16 +21,19 @@ Yes — for this LMS, Cloudflare D1 is a good choice because the app is being ho
 
 ```
 loomis-lms/
-├── index.html                ← Login / Signup
-├── student-dashboard.html    ← Student portal
-├── admin-dashboard.html      ← Admin + faculty dashboard
-├── assets/intelqong-logo.svg  ← Branding logo
-├── functions/api/[[path]].js ← Cloudflare Pages Functions API
-├── migrations/0001_init.sql  ← D1 schema
-├── wrangler.toml             ← Cloudflare D1 binding config
-├── styles/
-└── js/
+├── public/                    ← the only folder that is deployed (build output directory)
+│   ├── index.html             ← Sign in / sign up
+│   ├── admin-dashboard.html   ← Staff app (admins + faculty)
+│   ├── student-dashboard.html ← Student app
+│   ├── data/courses.js        ← Course catalog and fees (edit here)
+│   ├── data/center.js         ← Center name, address, phone, WhatsApp
+│   ├── js/  styles/  assets/
+├── functions/api/[[path]].js  ← API entry (routes in functions/_lib/routes.js)
+├── migrations/                ← D1 schema, applied in order (0001 … 0014)
+└── wrangler.toml              ← D1 binding; pages_build_output_dir = "public"
 ```
+
+> **Dashboard (Git integration) users:** in Cloudflare Pages → your project → Settings → Builds, set **Build output directory** to `public`. Deploying the repository root would publish source files.
 
 
 ---
@@ -211,3 +214,17 @@ The `--yes` flag allows GitHub Actions to install Wrangler non-interactively, wh
 - Sessions use an HTTP-only cookie named `loomis_session`.
 - Passwords are salted and hashed before storage.
 - Do not expose D1 credentials or bypass the Pages Functions API from the browser.
+
+
+---
+
+## Upgrading to the ledger version (migration 0014)
+
+1. **Back up first:** `npx wrangler d1 export loomis_lms --remote --output backup.sql`
+2. Apply migrations (Actions → *Cloudflare D1 Setup* with `apply_migrations=true`, or `npm run d1:migrate:remote`).
+   Migration 0014 turns payments into an append-only ledger and adds one "Opening balance" correction per student, so every balance stays the same.
+   If it fails with `no such column: discount`, your database never ran the old admin student list; run
+   `npx wrangler d1 execute loomis_lms --remote --command "ALTER TABLE users ADD COLUMN discount INTEGER NOT NULL DEFAULT 0"` and apply again.
+3. Set the build output directory to `public` (see above) and redeploy.
+4. Optional: set `CENTER_TZ` (default `Asia/Dhaka`) under Settings → Variables if your center is elsewhere.
+5. Check a few students' balances. To roll back, import `backup.sql` into a fresh database and point the `DB` binding at it.

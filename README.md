@@ -1,396 +1,266 @@
 <p align="center">
-  <img src="assets/intelqong-logo.svg" alt="Loomis LMS" width="220">
+  <img src="public/assets/logo.svg" alt="Loomis LMS" width="72">
 </p>
 
 <h1 align="center">Loomis LMS</h1>
 
 <p align="center">
-  <strong>Production-Ready, Ultra-Lightweight Edge SaaS Learning Management System with Strict Role-Based Access Control (RBAC) for English Language Teaching (ELT) & Coaching Centers — Built Entirely on Cloudflare's Edge.</strong>
+  <strong>A self-hosted learning management system for English language teaching centers —<br>fees, attendance, onboarding and notices, on Cloudflare Pages + D1 with zero runtime dependencies.</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/intelQong/Loomis-LMS/actions/workflows/ci.yml"><img src="https://github.com/intelQong/Loomis-LMS/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/model-Edge%20SaaS-7928CA.svg" alt="Edge SaaS Model">
-  <img src="https://img.shields.io/badge/auth-RBAC%20Enforced-0070F3.svg" alt="RBAC Enforced">
-  <img src="https://img.shields.io/badge/license-GPLv3-blue.svg" alt="License: GPLv3">
   <img src="https://img.shields.io/badge/runtime-Cloudflare%20Pages%20%2B%20D1-F38020.svg" alt="Cloudflare Pages + D1">
   <img src="https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg" alt="Zero runtime dependencies">
+  <img src="https://img.shields.io/badge/license-GPLv3-blue.svg" alt="License: GPLv3">
 </p>
 
 <p align="center">
-  <a href="#-overview">Overview</a> •
-  <a href="#-saas-architecture--rbac">SaaS & RBAC</a> •
-  <a href="#-core-architecture">Architecture</a> •
-  <a href="#-key-features">Features</a> •
-  <a href="#-tech-stack">Tech Stack</a> •
-  <a href="#-quick-start">Quick Start</a> •
-  <a href="#-deployment-guide">Deployment</a> •
-  <a href="#-customization--branding">Customization</a> •
-  <a href="#-project-structure">Structure</a> •
-  <a href="#-api-reference">API</a> •
-  <a href="#-security--hardening">Security</a> •
-  <a href="#-license">License</a>
+  <a href="#screenshots">Screenshots</a> •
+  <a href="#what-it-does">Features</a> •
+  <a href="#architecture">Architecture</a> •
+  <a href="#data-model">Data model</a> •
+  <a href="#api">API</a> •
+  <a href="#security-model">Security</a> •
+  <a href="#getting-started">Getting started</a> •
+  <a href="#deployment">Deployment</a> •
+  <a href="#testing">Testing</a>
 </p>
 
 ---
 
-## 🌟 Overview
+Loomis LMS runs the daily operations of an ELT / test-prep center (IELTS, PTE, spoken and business English): the front desk takes payments and approves signups, teachers mark attendance from their phones, and students see their schedule, balance and notices. It ships with an 11-course ELT catalog and is built around one rule: **the money is always right** — every taka is an append-only ledger entry with an author and a timestamp.
 
-Most English Language Teaching (ELT) and test-prep centers (IELTS, PTE, Spoken English) rely on fragile combinations of WhatsApp groups, paper receipt books, and unbacked spreadsheets. Crucial records — payment statuses, installment schedules, attendance logs, and student approvals — get fragmented.
+## Screenshots
 
-**Loomis LMS** is an edge-native **Software-as-a-Service (SaaS)** solution designed specifically for language institutions, coaching centers, and branch networks:
+| Front desk (admin) | Record a payment |
+|---|---|
+| ![Front desk](docs/screenshots/desk.png) | ![Record payment dialog](docs/screenshots/record-payment.png) |
 
-* 🎓 **For Students:** Self-service portal to check active course enrollment, schedules, installment timelines, payment receipts, attendance track record, announcements, and center notices.
-* 👨‍🏫 **For Faculty:** Access assigned student rosters, take class attendance with custom status codes (Present, Absent, Late, Excused), edit student notes, and send targeted broadcasts.
-* 🛠️ **For Administrators:** Comprehensive control over student admissions, approvals/suspensions, fee collection logs, installment plan generators, broadcast notifications, academic calendar events, external service portals, and dynamic maintenance mode toggles.
-* 👑 **For Super Admins:** Strict role-based governance, user access escalation, and an immutable, append-only system audit log tracking every administrative operation.
+| Students | Sign in |
+|---|---|
+| ![Student list](docs/screenshots/students.png) | ![Sign in](docs/screenshots/login.png) |
 
-### 💡 Why Loomis LMS SaaS?
-* **Turnkey Edge SaaS:** Deployable instantly per organization or branch with zero infrastructure setup and automated CI/CD pipelines.
-* **Zero Runtime Overhead:** No heavyweight JS frameworks (no React, Next.js, or Angular build matrix). Pure high-performance vanilla web standards.
-* **$0 Monthly Hosting:** Runs natively inside Cloudflare's generous free tier across Pages and serverless D1 (SQLite at the edge).
-* **Battle-Tested:** Proven in daily production operations at **AIMS English (Chattogram Branch)**.
+| Faculty: today (phone) | Faculty: marking attendance (phone) |
+|---|---|
+| <img src="docs/screenshots/faculty-today.png" width="300" alt="Faculty today view"> | <img src="docs/screenshots/faculty-roster.png" width="300" alt="Attendance roster"> |
 
----
+## What it does
 
-## 🔐 SaaS Architecture & RBAC
+### Front desk (admin, desktop)
+- **Desk** — one search box for any student (name, ID, phone, email), plus today's to-dos: signups waiting for approval, fees overdue or due within 7 days, which of today's classes are marked, and a recent-activity feed.
+- **One-step onboarding** — *Review* a signup to confirm courses, assign a teacher, set class days/time (pre-filled from the course) and split the fee into monthly installments, in a single atomic request.
+- **Student profile** — everything on one page: balance, ledger with running balance and who recorded each entry, payment plan with derived status, attendance history, edit / message / reset password / suspend.
+- **Money** — record payments (cash, bKash, Nagad, bank, card) with a *before → after* balance preview and a **printable receipt**; discounts, refunds and corrections; collections for any date range; outstanding balances sorted by urgency.
+- **Communication** — messages to all students, everyone in a course, one teacher's students or one student (optional image); announcement banners with YouTube/Vimeo video; academic calendar; service links.
+- **Settings** — maintenance mode (students see a notice, staff keep working); super-admin role management and a full audit log.
 
-Loomis LMS operates a hardened **Role-Based Access Control (RBAC)** architecture enforced at both the database schema level (`CHECK` constraints) and API edge middleware (`requireRole` gating).
+### Teachers (faculty, phone-first)
+- **Today** — the classes meeting today (from students' schedules, in the center's timezone); tap a class, everyone starts *present*, tap who is absent/late, save. About ten seconds per class.
+- Absence alerts for students missing 3+ classes in two weeks.
+- Their own students only: profiles, attendance, messages.
 
-### 📋 RBAC Permission Matrix
+### Students (phone-first)
+- Home: next class, balance and next installment, attendance this month, new notices, announcement slideshow.
+- Payment history and plan, notices, attendance, course details, calendar, services, contact card, four colour themes, installable as a PWA.
 
-| Capability / Resource | Student | Faculty | Admin | Super Admin |
-|---|:---:|:---:|:---:|:---:|
-| **Self-Service Dashboard & Profile** | ✅ | ✅ | ✅ | ✅ |
-| **View Own Enrolled Courses & Installments** | ✅ | — | — | — |
-| **View Own Attendance Record** | ✅ | — | — | — |
-| **Self-Service Password Change** | ✅ | ✅ | ✅ | ✅ |
-| **View Assigned Student Roster** | — | ✅ | ✅ | ✅ |
-| **Mark Class Attendance (Batch / Per Student)** | — | ✅ | ✅ | ✅ |
-| **Send Broadcasts to Assigned Students** | — | ✅ | ✅ | ✅ |
-| **Approve / Suspend Student Accounts** | — | — | ✅ | ✅ |
-| **Manage Fees, Discounts & Installment Plans** | — | — | ✅ | ✅ |
-| **Publish Global Announcements & Banners** | — | — | ✅ | ✅ |
-| **Manage Academic Calendar & Services** | — | — | ✅ | ✅ |
-| **Toggle System Maintenance Mode** | — | — | ✅ | ✅ |
-| **Reset Student Credentials (Out-of-band)** | — | — | ✅ | ✅ |
-| **Assign User Roles (Student / Faculty / Admin)** | — | — | — | ✅ |
-| **View Immutable Administrative Audit Logs** | — | — | — | ✅ |
-| **Direct System Super-User Management** | — | — | — | ✅ |
+## Architecture
 
----
-
-## 🏛️ Core Architecture
-
-```mermaid
-flowchart TD
-    subgraph Client ["Client Devices (Browser / PWA)"]
-        UI_Student["Student Portal (student-dashboard.html)"]
-        UI_Admin["Admin & Faculty Portal (admin-dashboard.html)"]
-        UI_Auth["Authentication & Signup (index.html)"]
-        SW["Service Worker (sw.js - Cache & Offline Resiliency)"]
-    end
-
-    subgraph Edge ["Cloudflare Global Network (Edge Runtime)"]
-        Pages["Cloudflare Pages (Global CDN & Asset Delivery)"]
-        API["Cloudflare Pages Functions API (/functions/api/[[path]].js)"]
-        RBAC["RBAC Middleware & Role Verification"]
-        D1[("Cloudflare D1 Database (Serverless SQLite)")]
-    end
-
-    UI_Student --> Pages
-    UI_Admin --> Pages
-    UI_Auth --> Pages
-    SW --> Pages
-
-    UI_Student -- "Secure Cookie Session" --> API
-    UI_Admin -- "Secure Cookie Session" --> API
-    UI_Auth -- "REST JSON" --> API
-
-    API --> RBAC
-    RBAC --> D1
+```
+Browser (static ES modules, no build)            Cloudflare Pages Function            D1 (SQLite)
+┌────────────────────────────────────┐   fetch   ┌──────────────────────────────┐    ┌──────────────┐
+│ public/index.html  → js/pages/login │ ───────▶ │ functions/api/[[path]].js     │ ─▶ │ users        │
+│ admin-dashboard    → js/admin/*     │  /api/*   │   same-origin check           │    │ sessions     │
+│ student-dashboard  → js/student/*   │ ◀─────── │   match route (routes.js)     │    │ payments ◀── ledger
+│ js/core: dom · api · ui · shell     │   JSON    │   enforce role, then handler  │    │ installments │
+│ data/courses.js  (shared with API)  │           │ functions/_lib/* modules      │    │ attendance…  │
+└────────────────────────────────────┘           └──────────────────────────────┘    └──────────────┘
 ```
 
----
+- **Only `public/` is served.** Function source, migrations, scripts and local secrets (`.dev.vars`) are never published.
+- **Routing and permissions live in one table** — [`functions/_lib/routes.js`](functions/_lib/routes.js). Each entry is `[method, pattern, handler, roles]`; the dispatcher rejects the request before the handler runs if the caller's role isn't listed. Handlers additionally enforce row ownership (a teacher can only touch their own students; a student only themselves). A unit test fails if any route lacks a role declaration.
+- **Schema is owned by migrations.** No table is created or altered at request time.
+- **One course catalog** — [`public/data/courses.js`](public/data/courses.js) is imported by both the browser and the API, so fees can't disagree.
+- **No HTML strings in the UI.** Every element is built with `h()` ([`js/core/dom.js`](public/js/core/dom.js)), which inserts text as text nodes, filters URL attributes, and refuses `on*`/`style`/`innerHTML`. Clicks route through `data-action` delegation. A lint test fails the build on `innerHTML`, inline handlers, inline styles or inline scripts anywhere under `public/`.
+- **Center time.** "Today" is computed in `CENTER_TZ` (default `Asia/Dhaka`) on both client and server, so attendance marked after midnight local time lands on the right date.
 
-## ✨ Key Features
+### Repository layout
 
-### 👥 Multi-Tier Role & Account Management
-* **Database-Enforced RBAC:** Role constraints (`student`, `faculty`, `admin`) enforced directly in SQLite schema tables.
-* **Admission Pipeline:** New self-signups land in a `pending` queue; accounts must be approved by an administrator before gaining access.
-* **Faculty Isolation:** Faculty members only see and manage students assigned to their roster without accessing financial totals or center-wide private metrics.
-* **Fail-Closed Super Admin:** The super admin is designated via the secure `SUPER_ADMIN_EMAIL` environment variable. If unset, elevated privileges fail closed automatically.
+```
+public/                      ← the only thing deployed
+  index.html                 sign in / sign up
+  admin-dashboard.html       staff app shell (admins + faculty)
+  student-dashboard.html     student app shell
+  js/core/                   dom, api, ui, format, catalog, shell, pwa
+  js/admin/                  desk, students, profile, money, attendance, comms, settings, state, main
+  js/student/main.js         student app
+  js/pages/login.js
+  data/courses.js            course catalog (fees live here)
+  data/center.js             center name, address, phone, WhatsApp (contact page + receipts)
+  styles/app.css             one token-based stylesheet
+  _headers  _redirects  sw.js  manifest.json
+functions/
+  api/[[path]].js            dispatcher
+  _lib/                      routes, http, auth, users, students, money, attendance, comms, settings, admin, catalog, time
+migrations/                  0001 … 0014 (D1, applied in order)
+scripts/                     tests, e2e runner, demo seed, route printer
+docs/                        screenshots, design spec and implementation plan
+```
 
-### 🎓 Student Experience
-* **Multi-Course Enrollment:** Handles simultaneous enrollments (e.g. IELTS Regular + Spoken English) with dedicated validity timelines and feature checklists.
-* **Financial Ledger & Installments:** Clear breakdown of Total Fees, Discounts, Amount Paid, Remaining Balance, and scheduled due dates.
-* **Attendance Tracking:** Real-time visibility into attendance records with detailed status indicators.
-* **Media-Rich Announcements:** Slideshow banners supporting gradients, custom images, and responsive video embeds (YouTube / Vimeo).
-* **Theming Engine:** Four built-in persistent themes (Teal, Indigo, Coral, Emerald).
+## Data model
 
-### 📊 Administrative & Faculty Operations
-* **Student Lifecycle Manager:** Filter, search, edit, approve, or suspend students in real time.
-* **Automatic Audit Logging:** Automatic delta tracking on student record changes, logging exact before-and-after values.
-* **One-Click Batch Attendance:** Filter by date and course to log classroom attendance quickly.
-* **Interactive Installment Planner:** Define multi-stage payment schedules per student with dynamic due-date tracking.
-* **Broadcast Dispatcher:** Send formatted notification alerts to all students, specific faculty cohorts, or individual students.
-* **Emergency Maintenance Mode:** Switch the student portal to an informative maintenance screen on the fly without redeploying code.
+| Table | Purpose |
+|---|---|
+| `users` | Students and staff. `role` ∈ student / faculty / admin, `status` ∈ pending / active / suspended, `courses` (JSON array), `assigned_faculty_id`, schedule (`class_days`, `class_time`), `fees_charged`. |
+| `sessions` | Opaque session IDs → user, 1-day expiry (HTTP-only cookie). |
+| `payments` | **The fee ledger.** `kind` ∈ payment / discount / refund / correction, `amount`, `method`, `note`, `recorded_by`, `corrects_id`, `date`. Rows are never updated or deleted. |
+| `installments` | The payment plan (due date + amount). Paid / due / overdue is derived, not stored. |
+| `attendance_records` | One row per student × date × course, upserted. |
+| `notifications` | Messages; `target_type` ∈ all / course / assigned / individual. |
+| `announcements`, `academic_calendar`, `other_services` | Banners, calendar, student links. |
+| `audit_logs` | Who did what, when (every write by staff). |
+| `rate_limits`, `site_settings` | Login/signup throttling; maintenance flag. |
 
----
+### Ledger rules
+```
+credited = Σ payment + Σ discount + Σ correction − Σ refund
+balance  = users.fees_charged − credited
+```
+- `fees_charged` is set from the catalog when a student is created or approved, and recalculated only when their course list changes.
+- Payments and discounts can't exceed the balance; refunds can't exceed what was paid; a correction needs a reason and may be negative (adds back to the balance). Mistakes are fixed by adding a correction, so history is never rewritten.
+- Installment status: credited money is applied to installments in due-date order; fully covered ⇒ *paid*, otherwise *overdue* if past due, else *due*.
+- Migration `0014` converted the old `total_paid`/`discount` totals into one "Opening balance" correction per student, so every balance was identical before and after (covered by `scripts/test-migration.mjs`).
 
-## 🛠️ Tech Stack
+## API
 
-| Layer | Technology | Description |
+All endpoints are JSON under `/api`. Errors are `{ "error": "message", "field"?: "inputName" }` with a meaningful status (400 validation, 401 not signed in, 403 not allowed, 404, 409 conflict, 429 rate limited). This table is generated from [`routes.js`](functions/_lib/routes.js) by `node scripts/print-routes.mjs`.
+
+| Method | Path | Who may call it |
 |---|---|---|
-| **Frontend** | Vanilla ES6+ JavaScript, CSS3, HTML5 | Zero-build frontend; instant loading, clean separation of concerns |
-| **Edge Compute** | Cloudflare Pages Functions | Serverless edge functions with sub-millisecond cold starts |
-| **Database** | Cloudflare D1 | Distributed serverless SQLite with SQL migrations |
-| **PWA & Caching** | Service Worker (`sw.js`), Web App Manifest | Smart Network-First strategy with client-side cache control |
-| **Security** | Web Crypto API, PBKDF2-SHA-256 | 100,000 iterations, unique salts, strict CSP & Same-Origin checks |
-| **Tooling** | Node.js, Wrangler CLI | Simple local development and zero-configuration CI/CD |
+| `POST` | `/api/auth/signup` | Anyone |
+| `POST` | `/api/auth/login` | Anyone |
+| `POST` | `/api/auth/logout` | Anyone |
+| `POST` | `/api/auth/forgot-password` | Anyone |
+| `GET` | `/api/auth/me` | Any signed-in user |
+| `POST` | `/api/auth/change-password` | Any signed-in user |
+| `GET` | `/api/settings/maintenance` | Anyone |
+| `PUT` | `/api/settings/maintenance` | Admin |
+| `GET` | `/api/students` | Admin, Faculty |
+| `POST` | `/api/students` | Admin, Faculty |
+| `GET` | `/api/students/:id` | Admin, Faculty |
+| `PATCH` | `/api/students/:id` | Admin, Faculty |
+| `POST` | `/api/students/:id/approve` | Admin |
+| `POST` | `/api/students/:id/reset-password` | Admin |
+| `GET` | `/api/students/:id/ledger` | Any signed-in user |
+| `POST` | `/api/students/:id/ledger` | Admin |
+| `GET` | `/api/money/summary` | Admin |
+| `GET` | `/api/installments` | Any signed-in user |
+| `POST` | `/api/installments` | Admin |
+| `GET` | `/api/attendance` | Any signed-in user |
+| `POST` | `/api/attendance` | Admin, Faculty |
+| `GET` | `/api/attendance/today` | Admin, Faculty |
+| `GET` | `/api/attendance/alerts` | Admin, Faculty |
+| `GET` | `/api/students/:id/attendance` | Admin, Faculty |
+| `GET` | `/api/notifications` | Any signed-in user |
+| `POST` | `/api/notifications` | Admin, Faculty |
+| `DELETE` | `/api/notifications/:id` | Admin, Faculty |
+| `GET` | `/api/announcements` | Any signed-in user |
+| `POST` | `/api/announcements` | Admin |
+| `PATCH` | `/api/announcements/:id` | Admin |
+| `DELETE` | `/api/announcements/:id` | Admin |
+| `GET` | `/api/services` | Any signed-in user |
+| `POST` | `/api/services` | Admin |
+| `DELETE` | `/api/services/:id` | Admin |
+| `GET` | `/api/calendar` | Any signed-in user |
+| `POST` | `/api/calendar` | Admin |
+| `DELETE` | `/api/calendar/:id` | Admin |
+| `GET` | `/api/staff` | Admin |
+| `GET` | `/api/admin/logs` | Admin |
+| `GET` | `/api/admin/users` | Super admin |
+| `PATCH` | `/api/admin/users/:id` | Super admin |
 
----
+"Any signed-in user" routes still scope rows: students only ever see their own ledger, plan, attendance and messages; faculty only their assigned students.
 
-## 🚀 Quick Start
+## Security model
 
-### Prerequisites
-* [Node.js](https://nodejs.org/) (v20+ recommended)
-* [Cloudflare Account](https://dash.cloudflare.com/) (Free tier works completely)
-* [Wrangler CLI](https://developers.cloudflare.com/workers/wrangler/) installed (`npm install -g wrangler`)
+| Layer | What it does |
+|---|---|
+| Passwords | PBKDF2-SHA-256, 100,000 iterations, per-user salt, constant-time compare; legacy SHA-256 hashes upgraded on next login. |
+| Sessions | Random session IDs (122 bits from `crypto.randomUUID`) in an `HttpOnly; SameSite=Lax; Secure` cookie, 1-day expiry checked against the current time; password changes sign out other sessions. |
+| Super admin | `SUPER_ADMIN_EMAIL` is auto-promoted on login and fails closed when unset. Signing up with that address is refused once any admin exists. **Register it right after your first deploy.** |
+| Authorization | Role gate in the dispatcher + row ownership checks in handlers. |
+| CSRF | State-changing requests must be same-origin (`Sec-Fetch-Site` / `Origin`). |
+| Rate limits | Login, signup, forgot-password, password changes and admin resets are throttled per IP (and account). |
+| XSS | No HTML strings in the UI (`h()` + lint test); server validates URLs (https or `data:image` only, YouTube/Vimeo embeds only, preset gradients only); CSP `script-src 'self'`, no inline scripts or styles, frames limited to YouTube (privacy mode) and Vimeo. |
+| Exposure | Only `public/` is deployed; unexpected errors return a generic message (no SQL text). |
+| Audit | Staff changes to students, money, attendance, messages and settings are logged with the actor and a readable description. |
 
-### Local Development
+## Getting started
 
-1. **Clone the repository:**
-   ```bash
-   git clone git@github.com:intelQong/Loomis-LMS.git
-   cd Loomis-LMS
-   ```
-
-2. **Install development dependencies:**
-   ```bash
-   npm install
-   ```
-
-3. **Configure local environment:**
-   ```bash
-   cp .env.example .dev.vars
-   ```
-   Edit `.dev.vars` and set your admin email:
-   ```ini
-   SUPER_ADMIN_EMAIL=admin@example.com
-   ```
-
-4. **Initialize local D1 database:**
-   ```bash
-   npm run d1:migrate:local
-   ```
-
-5. **Start edge development server:**
-   ```bash
-   npm run dev
-   ```
-   Open `http://localhost:8788` in your browser.
-
-6. **Run Verification & E2E Tests:**
-   ```bash
-   npm test
-   npm run test:e2e
-   ```
-
----
-
-## 🚢 Deployment Guide
-
-### Option A: Continuous Deployment via GitHub Actions (Recommended)
-
-1. Fork or push this repository to your GitHub account (`intelQong/Loomis-LMS`).
-2. Navigate to **Settings → Secrets and variables → Actions** in your GitHub repository and add:
-   * `CLOUDFLARE_API_TOKEN`: API Token with **Cloudflare Pages:Edit** and **D1:Edit** permissions.
-   * `CLOUDFLARE_ACCOUNT_ID`: Your Cloudflare Account ID (found on the Cloudflare dashboard sidebar).
-3. Trigger the **Cloudflare D1 Setup** action from the Actions tab with `create_database: true`.
-4. Copy the generated `database_id` from the job logs into [`wrangler.toml`](wrangler.toml):
-   ```toml
-   [[d1_databases]]
-   binding = "DB"
-   database_name = "loomis_lms"
-   database_id = "YOUR_ACTUAL_D1_DATABASE_ID"
-   ```
-5. Set `SUPER_ADMIN_EMAIL` in **Cloudflare Dashboard → Pages → Project Settings → Environment Variables**.
-6. Push to `main` — Cloudflare Pages will automatically deploy the latest build.
-
-### Option B: Manual CLI Deployment
+Requires Node 20+ and a Cloudflare account (free plan is fine).
 
 ```bash
-# 1. Create the remote D1 Database
-npm run d1:create
+git clone https://github.com/intelQong/Loomis-LMS.git
+cd Loomis-LMS
+npm install
 
-# 2. Apply all migrations to the live database
+# local secrets: the super admin address
+echo "SUPER_ADMIN_EMAIL=you@example.com" > .dev.vars
+
+npm run d1:migrate:local      # create the local database
+npm run dev                   # http://127.0.0.1:8788
+```
+
+Sign up with your `SUPER_ADMIN_EMAIL` and sign in — you are promoted to admin automatically. To explore with realistic data instead, start the server with `SUPER_ADMIN_EMAIL=boss@loomis.test` and run `node scripts/seed-demo.mjs http://127.0.0.1:8788` (8 students, 2 teachers, payments, a plan with an overdue installment, attendance, messages; password `password123`). The seed script refuses non-local URLs.
+
+### Configuration
+
+| Setting | Where | Notes |
+|---|---|---|
+| `SUPER_ADMIN_EMAIL` | `.dev.vars` locally; Pages → Settings → Variables in production | Required for any admin to exist. |
+| `CENTER_TZ` | same | IANA timezone for "today" (default `Asia/Dhaka`). |
+| `DB` binding | `wrangler.toml` / Pages → Settings → Functions → D1 bindings | D1 database `loomis_lms`. |
+| Courses & fees | `public/data/courses.js` | Name, category, duration, fee, features, default schedule. |
+| Center details | `public/data/center.js` | Shown on the contact page, maintenance page and receipts. |
+| Brand colours | `:root` tokens in `public/styles/app.css` | `--c-primary` and friends. |
+
+## Deployment
+
+**GitHub Actions (no local machine needed)** — add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as repository secrets, run *Cloudflare D1 Setup* (create database, then apply migrations), then *Deploy Cloudflare Pages*. Full walkthrough: [SETUP-GUIDE.md](SETUP-GUIDE.md).
+
+**CLI**
+```bash
+npm run d1:create             # once; put the printed database_id in wrangler.toml
 npm run d1:migrate:remote
-
-# 3. Deploy the application to Cloudflare Pages
-npm run deploy
+npm run deploy                # wrangler pages deploy public
 ```
 
----
+> **If you connected the repo through the Cloudflare dashboard (Git integration), set the build output directory to `public`.** Older versions deployed the repository root, which publishes source files.
 
-## 🎨 Customization & Branding
+### Upgrading an existing installation
+1. Back up: `npx wrangler d1 export loomis_lms --remote --output backup-$(date +%F).sql`
+2. Apply migrations: `npm run d1:migrate:remote` (0014 converts payments to the ledger; balances are preserved).
+3. Deploy, and set the build output directory to `public` if you use the dashboard integration.
+4. Spot-check a few students' balances against the backup. To roll back, restore the export into a fresh database.
 
-Loomis LMS is designed for fast SaaS white-labeling:
+## Testing
 
-### 1. Course Catalog & Pricing
-Modify courses, fees, durations, and included perks in:
-* Frontend display: [`js/app-data.js`](js/app-data.js) (`COURSES` dictionary)
-* Backend validation: [`functions/api/[[path]].js`](functions/api/%5B%5Bpath%5D%5D.js) (`COURSES` constant)
-
-### 2. Branding & Logos
-* Replace [`assets/intelqong-logo.svg`](assets/intelqong-logo.svg) with your organization's logo.
-* Update institute contact details and addresses in `student-dashboard.html` and `js/student-dashboard.js`.
-
-### 3. Palette & Typography
-* Default variables and theme colors are defined in [`styles/main.css`](styles/main.css).
-
----
-
-## 📂 Project Structure
-
-```
-Loomis-LMS/
-├── index.html                      # Landing, Login & Student Registration
-├── student-dashboard.html          # Student Dashboard Interface
-├── admin-dashboard.html            # Unified Admin & Faculty Management Portal
-├── manifest.json                   # Progressive Web App (PWA) Manifest
-├── sw.js                           # Edge Service Worker & Cache Manager
-├── _headers                        # Cloudflare Edge Security Headers & CSP
-├── _redirects                      # Routing rules and rewrite specifications
-├── wrangler.toml                   # Cloudflare Pages & D1 binding configuration
-├── package.json                    # Development scripts and CLI commands
-├── .env.example                    # Environment variable reference
-│
-├── assets/
-│   └── intelqong-logo.svg          # Brand identity SVG asset
-│
-├── styles/
-│   ├── main.css                    # Design tokens, variables & typography
-│   ├── auth.css                    # Authentication page styling
-│   ├── dashboard.css               # Core dashboard responsive styling
-│   └── admin.css                   # Admin-specific tables & modal styling
-│
-├── js/
-│   ├── app-data.js                 # Course definitions, metadata & helpers
-│   ├── api-client.js               # Resilient fetch client with XSS sanitizers & UI helpers
-│   ├── auth.js                     # Authentication, session & signup flow
-│   ├── student-dashboard.js        # Student portal UI logic & interactions
-│   └── admin-dashboard.js          # Admin & Faculty management portal logic
-│
-├── functions/
-│   └── api/
-│       └── [[path]].js             # High-performance serverless REST API router & RBAC
-│
-├── migrations/                     # Sequential D1 SQL schema migrations (0001 - 0013)
-└── scripts/
-    ├── check-html.mjs              # Pure Node.js HTML structural validator
-    ├── test-super-admin.mjs        # Security gating & permissions test suite
-    └── e2e-test.mjs                # Complete end-to-end integration test suite
+```bash
+npm run check       # syntax, every migration on an empty DB, HTML, and all scripts/test-*.mjs
+npm run test:e2e    # starts wrangler on a throwaway database and runs the end-to-end suite
 ```
 
----
+Unit tests drive the real API handlers against an in-memory SQLite stand-in for D1 (`scripts/lib/d1.mjs`), so they run in about a second: auth and session expiry, the route/permission table, ledger arithmetic and API rules, installment allocation, the balance-preserving migration, center-timezone dates, attendance scoping and alerts, onboarding and course messages, server-side URL validation, display formatting, and the no-HTML-strings lint. The e2e suite runs the same flows against real wrangler + D1.
 
-## 📡 API Reference
+## Documentation
 
-All requests communicate over JSON with HTTP-only session cookies and RBAC verification.
+- [SETUP-GUIDE.md](SETUP-GUIDE.md) — step-by-step Cloudflare setup (also as [PDF](SETUP-GUIDE.pdf)).
+- [SECURITY-AUDIT.md](SECURITY-AUDIT.md) — earlier security assessment.
+- [docs/superpowers/specs](docs/superpowers/specs) — design spec for the center-operations redesign.
 
-<details>
-<summary><strong>🔐 Authentication Endpoints</strong></summary>
+## License
 
-| Method | Route | Access | Purpose |
-|---|---|---|---|
-| `POST` | `/api/auth/signup` | Public | Register new student (enters `pending` state) |
-| `POST` | `/api/auth/login` | Public | Verify credentials and establish session |
-| `POST` | `/api/auth/logout` | Authenticated | Destroy active session |
-| `GET` | `/api/auth/me` | Authenticated | Fetch active user identity |
-| `POST` | `/api/auth/change-password` | Authenticated | Update user password (invalidates other sessions) |
-| `POST` | `/api/auth/forgot-password` | Public | File password recovery request to audit log |
-
-</details>
-
-<details>
-<summary><strong>👨‍🎓 Student Management (RBAC: Admin / Faculty)</strong></summary>
-
-| Method | Route | Access | Purpose |
-|---|---|---|---|
-| `GET` | `/api/students` | Admin / Faculty | List students (filtered for faculty) |
-| `POST` | `/api/students` | Admin / Faculty | Register and assign student directly |
-| `PATCH` | `/api/students/:id` | Admin / Faculty | Update student record, fees, or status |
-| `POST` | `/api/students/:id/reset-password` | Admin | Force password reset for student |
-
-</details>
-
-<details>
-<summary><strong>💳 Payments & Installments</strong></summary>
-
-| Method | Route | Access | Purpose |
-|---|---|---|---|
-| `GET` | `/api/payments` | Authenticated | Query payment transaction history |
-| `GET` | `/api/installments` | Authenticated | Query scheduled installment timeline |
-| `POST` | `/api/installments` | Admin | Configure custom installment schedule |
-
-</details>
-
-<details>
-<summary><strong>📢 Broadcasts & Announcements</strong></summary>
-
-| Method | Route | Access | Purpose |
-|---|---|---|---|
-| `GET` | `/api/notifications` | Authenticated | Retrieve targeted notifications |
-| `POST` | `/api/notifications` | Admin / Faculty | Dispatch broadcast notice |
-| `DELETE` | `/api/notifications/:id` | Admin / Sender | Remove broadcast notice |
-| `GET` | `/api/announcements` | Public / Auth | List active promotional banners |
-| `POST` | `/api/announcements` | Admin | Publish new announcement banner |
-| `PATCH` | `/api/announcements/:id` | Admin | Modify announcement banner |
-| `DELETE` | `/api/announcements/:id` | Admin | Delete announcement banner |
-
-</details>
-
-<details>
-<summary><strong>⚙️ System, Super Admin & Settings</strong></summary>
-
-| Method | Route | Access | Purpose |
-|---|---|---|---|
-| `GET` | `/api/attendance` | Authenticated | Retrieve student or batch attendance |
-| `POST` | `/api/attendance` | Admin / Faculty | Save/update attendance records |
-| `GET/POST/DELETE` | `/api/calendar` | Admin / Student | Academic calendar entries |
-| `GET/POST/DELETE` | `/api/services` | Admin / Student | External quick-link services |
-| `GET/PUT` | `/api/settings/maintenance`| Admin | Query or toggle system maintenance mode |
-| `GET` | `/api/admin/users` | Super Admin | Query full user roster across all roles |
-| `PATCH` | `/api/admin/users/:id` | Super Admin | Change user role or credentials |
-| `GET` | `/api/admin/logs` | Super Admin | Query immutable administrative audit logs |
-
-</details>
-
----
-
-## 🔒 Security & Hardening
-
-* **PBKDF2 Password Hashing:** 100,000 PBKDF2 iterations using SHA-256 and cryptographically random per-user salts. Legacy SHA-256 hashes auto-upgrade upon valid login.
-* **Edge Rate Limiting:** Backed by Cloudflare D1 to mitigate brute-force attempts across login, signup, password modification, and administrative resets.
-* **Same-Origin & CSRF Defense:** Enforces strict `Sec-Fetch-Site` and origin matching on state-altering HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`).
-* **Hardened Edge Headers:** Configured in [`_headers`](_headers) with strict Content-Security-Policy (CSP), HTTP Strict Transport Security (HSTS), and framing denial.
-* **Comprehensive Audit Trail:** Immutable system logs prevent unmonitored administrative changes.
-* For more security findings and architectural mitigations, consult [SECURITY-AUDIT.md](SECURITY-AUDIT.md).
-
----
-
-## 📄 Documentation
-
-* 📖 **[SETUP-GUIDE.md](SETUP-GUIDE.md)**: Full walkthrough for setting up Cloudflare Pages and D1 (also available as [PDF](SETUP-GUIDE.pdf)).
-* 🛡️ **[SECURITY-AUDIT.md](SECURITY-AUDIT.md)**: Complete security assessment and remediation report.
-* 📈 **[LOOMIS-LMS-BENEFITS.md](LOOMIS-LMS-BENEFITS.md)**: Executive summary explaining organizational advantages for ELT institutions.
-
----
-
-## 📜 License
-
-This project is licensed under the **[GNU General Public License v3.0](LICENSE)**. You are free to run, modify, fork, and distribute this software, including for commercial institutional use, provided derivative works remain open-source under the GPLv3 license.
+[GNU General Public License v3.0](LICENSE). You may run, modify and distribute it, including commercially, as long as derivative works stay open source under the GPLv3.
 
 ---
 
