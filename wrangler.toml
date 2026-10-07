@@ -1,6 +1,7 @@
 name = "loomis-lms"
 compatibility_date = "2026-05-07"
-pages_build_output_dir = "."
+# Only public/ is served. Everything else (functions source, migrations, scripts, .dev.vars) stays private.
+pages_build_output_dir = "public"
 
 # For no-PC deployment, add the D1 binding in the Cloudflare Pages dashboard:
 # Settings → Functions → D1 database bindings → Variable name: DB → Database: loomis_lms

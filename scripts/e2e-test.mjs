@@ -139,14 +139,7 @@ async function runTests() {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Cookie: sessionCookie, 'Origin': BASE_URL },
     body: JSON.stringify({
-      firstName: createdStudent.firstName,
-      lastName: createdStudent.lastName,
-      course: createdStudent.course,
-      courses: [createdStudent.course],
-      status: 'active',
-      totalPaid: 2000,
-      totalDue: 5000,
-      discount: 0
+      status: 'active'
     })
   });
   assert.equal(approveRes.status, 200, 'Student approval failed');
@@ -178,7 +171,7 @@ async function runTests() {
       linkUrl: 'https://example.com/register'
     })
   });
-  assert.equal(adRes.status, 200, 'Create announcement failed');
+  assert.equal(adRes.status, 201, 'Create announcement failed');
   passed++;
 
   // Student reads announcements

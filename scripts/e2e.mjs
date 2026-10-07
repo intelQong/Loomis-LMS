@@ -17,7 +17,7 @@ try {
 }
 
 const server = spawn('npx', [
-  'wrangler', 'pages', 'dev', '.', '--port', PORT, '--persist-to', dir,
+  'wrangler', 'pages', 'dev', 'public', '--port', PORT, '--persist-to', dir,
   '--binding', `SUPER_ADMIN_EMAIL=${SUPER}`, '--binding', 'CENTER_TZ=Asia/Dhaka'
 ], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 let log = '';

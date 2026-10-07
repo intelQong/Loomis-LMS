@@ -1,0 +1,15 @@
+// Site-wide switches.
+import { json, readJson, logAction } from './http.js';
+
+export async function getMaintenance({ env }) {
+  const row = await env.DB.prepare("SELECT value FROM site_settings WHERE key = 'maintenance_mode'").first();
+  return json({ enabled: row?.value === '1' });
+}
+
+export async function setMaintenance({ request, env }, user) {
+  const enabled = (await readJson(request)).enabled ? '1' : '0';
+  await env.DB.prepare(`INSERT INTO site_settings (key, value, updated_at) VALUES ('maintenance_mode', ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).bind(enabled, new Date().toISOString()).run();
+  await logAction(env, user, 'MAINTENANCE', `Maintenance mode ${enabled === '1' ? 'on' : 'off'}`);
+  return json({ ok: true, enabled: enabled === '1' });
+}

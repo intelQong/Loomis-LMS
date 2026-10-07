@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-const files = ['index.html', 'admin-dashboard.html', 'student-dashboard.html'];
+const files = ['public/index.html', 'public/admin-dashboard.html', 'public/student-dashboard.html'];
 
 for (const file of files) {
   const content = fs.readFileSync(file, 'utf8');
