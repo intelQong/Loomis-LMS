@@ -23,6 +23,8 @@ export async function updateUser({ request, env }, user, { id }) {
   if (body.role !== undefined) {
     set.role = oneOf(body.role, ['student', 'faculty', 'admin'], 'role', 'role');
     notes.push(`role ${target.role} → ${set.role}`);
+    // Staff are never "waiting for approval": promoting a pending signup activates it.
+    if (set.role !== 'student' && target.status === 'pending') set.status = 'active';
   }
   if (body.firstName !== undefined) { set.first_name = required(body.firstName, 'First name', 'firstName'); notes.push('first name'); }
   if (body.lastName !== undefined) { set.last_name = required(body.lastName, 'Last name', 'lastName'); notes.push('last name'); }

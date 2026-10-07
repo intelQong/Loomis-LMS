@@ -40,6 +40,7 @@ export const ROUTES = [
   ['POST', 'attendance', attendance.save, STAFF],
   ['GET', 'attendance/today', attendance.today, STAFF],
   ['GET', 'attendance/alerts', attendance.alerts, STAFF],
+  ['GET', 'students/:id/attendance', attendance.forStudent, STAFF],
 
   ['GET', 'notifications', comms.listNotifications, 'any'],
   ['POST', 'notifications', comms.createNotification, STAFF],

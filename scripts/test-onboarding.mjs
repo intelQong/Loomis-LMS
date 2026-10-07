@@ -51,4 +51,10 @@ await bad('/api/announcements', { title: 't', bgGradient: 'red;background:url(//
 r = await admin.call('POST', '/api/announcements', { title: 't', videoUrl: 'https://youtu.be/dQw4w9WgXcQ', bgGradient: 'linear-gradient(135deg, #0d9488 0%, #0891b2 100%)' });
 assert.equal(r.status, 201);
 assert.equal((await admin.call('GET', '/api/announcements')).body.announcements[0].videoUrl, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+// Promoting a pending signup to staff also activates it (staff are never "pending approval").
+const teacher = client(onRequest, env);
+await teacher.call('POST', '/api/auth/signup', { firstName: 'Tea', lastName: 'Cher', email: 'teach@t.test', password: 'password123', courses: ['ielts-regular'] });
+const teacherId = (await DB.prepare("SELECT id FROM users WHERE email = 'teach@t.test'").first()).id;
+assert.equal((await admin.call('PATCH', `/api/admin/users/${teacherId}`, { role: 'faculty' })).status, 200);
+assert.equal((await teacher.call('POST', '/api/auth/login', { email: 'teach@t.test', password: 'password123' })).status, 200, 'new faculty can sign in');
 console.log('onboarding ok');

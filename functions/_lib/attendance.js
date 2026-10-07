@@ -2,6 +2,7 @@
 import { json, httpError, readJson, required, oneOf, text, isIsoDate, logAction } from './http.js';
 import { centerToday, centerWeekday, classDayTokens, daysAgo } from './time.js';
 import { normalizeCourseIds } from './catalog.js';
+import { loadStudentFor } from './students.js';
 
 export const ATTENDANCE_STATUSES = ['present', 'absent', 'late', 'excused'];
 
@@ -93,4 +94,11 @@ export async function alerts({ env }, user) {
     GROUP BY users.id HAVING COUNT(*) >= 3 ORDER BY absences DESC`)
     .bind(daysAgo(date, 14), ...(user.role === 'faculty' ? [user.id] : [])).all();
   return json({ alerts: results.map(r => ({ studentId: r.student_id, name: `${r.first_name} ${r.last_name}`, absences: r.absences, lastAbsent: r.last_absent })) });
+}
+
+export async function forStudent({ env }, user, { id }) {
+  const student = await loadStudentFor(env, user, id);
+  const { results } = await env.DB.prepare('SELECT date, course_id, status, notes FROM attendance_records WHERE student_id = ? ORDER BY date DESC LIMIT 200')
+    .bind(student.id).all();
+  return json({ attendance: results });
 }

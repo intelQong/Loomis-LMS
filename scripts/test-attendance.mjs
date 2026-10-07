@@ -38,4 +38,10 @@ r = await faculty.call('GET', '/api/attendance/alerts');
 assert.deepEqual(r.body.alerts.map(a => [a.studentId, a.absences]), [[mine.user.id, 3]]);
 assert.equal((await other.call('GET', '/api/attendance/alerts')).body.alerts.length, 0, 'other faculty sees none; old absences ignored');
 assert.equal((await mine.call('GET', '/api/attendance/alerts')).status, 403);
+// Per-student history for staff (scoped like everything else).
+r = await faculty.call('GET', `/api/students/${mine.user.id}/attendance`);
+assert.equal(r.status, 200);
+assert.equal(r.body.attendance.length, 4, 'today + 3 absences');
+assert.equal(r.body.attendance[0].date, today, 'newest first');
+assert.equal((await faculty.call('GET', `/api/students/${notMine.user.id}/attendance`)).status, 403);
 console.log('attendance ok');

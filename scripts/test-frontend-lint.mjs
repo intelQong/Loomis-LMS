@@ -6,9 +6,9 @@ import path from 'node:path';
 
 // Legacy files still being replaced; this list must be empty when the redesign lands.
 const LEGACY = new Set([
-  'public/js/admin-dashboard.js', 'public/js/student-dashboard.js', 'public/js/api-client.js',
+  'public/js/student-dashboard.js', 'public/js/api-client.js',
   'public/js/app-data.js',
-  'public/admin-dashboard.html', 'public/student-dashboard.html'
+  'public/student-dashboard.html'
 ]);
 
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
