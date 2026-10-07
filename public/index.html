@@ -1,175 +1,83 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#FF7F50">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f5e7a">
+  <title>Sign in · Loomis LMS</title>
   <link rel="manifest" href="/manifest.json">
-  <link rel="apple-touch-icon" href="/assets/intelqong-logo.svg">
-  <title>Loomis LMS</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=DM+Serif+Display&display=swap"
-    rel="stylesheet">
-  <link rel="stylesheet" href="styles/main.css?v=60">
-  <link rel="stylesheet" href="styles/auth.css?v=60">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=DM+Serif+Display&display=swap">
+  <link rel="stylesheet" href="/styles/app.css">
+  <script type="module" src="/js/pages/login.js"></script>
 </head>
-
-<body class="auth-page">
-
-  <div class="auth-split">
-    <!-- Left Brand Panel -->
-    <div class="brand-panel">
-      <div class="brand-content">
-        <div class="brand-logo">
-          <img class="logo-img" src="assets/intelqong-logo.svg" alt="intelQong logo">
-          <span>Loomis LMS</span>
-        </div>
-        <h1 class="brand-headline">Your learning<br><em>journey starts</em><br>here.</h1>
-        <p class="brand-sub">Track your progress, manage fees, and access all learning resources from one place.</p>
-
+<body>
+  <div id="site-banner"></div>
+  <main class="auth">
+    <section class="auth__brand">
+      <a class="brand" href="/"><img src="/assets/logo.svg" alt=""> Loomis LMS</a>
+      <div>
+        <h1 class="auth__headline">Your learning journey starts here.</h1>
+        <p class="auth__lede">Classes, fees, attendance and notices for your English course — in one place.</p>
+        <ul class="auth__points">
+          <li>See your next class and attendance</li>
+          <li>Check what you have paid and what is due</li>
+          <li>Get notices from your teachers</li>
+        </ul>
       </div>
-      <div class="brand-pattern"></div>
-    </div>
+      <p class="small">Need help? Ask at the front desk.</p>
+    </section>
 
-    <!-- Right Auth Panel -->
-    <div class="auth-panel">
-      <div class="auth-container">
-        <div class="auth-tabs">
-          <button class="tab-btn active" onclick="switchTab(event, 'login')">Sign In</button>
-          <button class="tab-btn" onclick="switchTab(event, 'signup')">Sign Up</button>
+    <section class="auth__panel">
+      <div class="auth__card" id="auth">
+        <div class="segmented" role="tablist">
+          <button type="button" role="tab" aria-selected="true" data-action="tab" data-tab="login">Sign in</button>
+          <button type="button" role="tab" aria-selected="false" data-action="tab" data-tab="signup">Create account</button>
         </div>
 
-        <!-- Login Form -->
-        <div id="loginForm" class="auth-form active">
-          <h2>Welcome back</h2>
-          <p class="form-sub">Sign in to your student account</p>
-          <div class="field">
-            <label>Email</label>
-            <input type="email" id="loginEmail" placeholder="you@example.com" autocomplete="email">
+        <form class="form" id="login" data-action="login" novalidate>
+          <div>
+            <h1>Welcome back</h1>
+            <p class="muted">Sign in with your email and password.</p>
           </div>
-          <div class="field">
-            <label>Password</label>
-            <div class="input-wrap">
-              <input type="password" id="loginPassword" placeholder="••••••••">
-              <button class="toggle-pw" onclick="togglePw('loginPassword')">Show</button>
-            </div>
+          <label class="field"><span class="field__label">Email</span>
+            <input name="email" type="email" autocomplete="email" required autofocus></label>
+          <label class="field"><span class="field__label">Password</span>
+            <span class="password">
+              <input name="password" type="password" autocomplete="current-password" required>
+              <button type="button" class="btn btn--ghost btn--sm" data-action="toggle-password">Show</button>
+            </span></label>
+          <div class="row row--between">
+            <button type="button" class="btn btn--ghost btn--sm" data-action="forgot">Forgot password?</button>
           </div>
-          <div class="field-row">
-            <label class="checkbox-label"><input type="checkbox"> Remember me</label>
-            <a href="#" class="link-sm" onclick="openForgotPasswordModal(event)">Forgot password?</a>
-          </div>
-          <button class="btn-primary" onclick="handleLogin()">
-            <span>Sign In</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M5 12h14M12 5l7 7-7 7" />
-            </svg>
-          </button>
-          <div id="loginError" class="error-msg hidden"></div>
-        </div>
+          <div class="form-actions"><button class="btn btn--primary btn--block" type="submit">Sign in</button></div>
+        </form>
 
-        <!-- Signup Form -->
-        <div id="signupForm" class="auth-form">
-          <h2>Create account</h2>
-          <p class="form-sub">Join the the student portal</p>
-          <div class="field-row-2">
-            <div class="field">
-              <label>First Name</label>
-              <input type="text" id="signupFirst" placeholder="Rahim">
-            </div>
-            <div class="field">
-              <label>Last Name</label>
-              <input type="text" id="signupLast" placeholder="Uddin">
-            </div>
+        <form class="form" id="signup" data-action="signup" novalidate hidden>
+          <div>
+            <h1>Create your account</h1>
+            <p class="muted">The office approves new accounts before you can sign in.</p>
           </div>
-          <div class="field">
-            <label>Email</label>
-            <input type="email" id="signupEmail" placeholder="you@example.com">
+          <div class="form-grid">
+            <label class="field"><span class="field__label">First name</span><input name="firstName" autocomplete="given-name" required></label>
+            <label class="field"><span class="field__label">Last name</span><input name="lastName" autocomplete="family-name" required></label>
           </div>
-          <div class="field">
-            <label>Phone</label>
-            <input type="tel" id="signupPhone" placeholder="+880 1XXX XXXXXX">
-          </div>
-          <div class="field">
-            <label>Course</label>
-            <select id="signupCourse">
-              <option value="">Select your course</option>
-              <optgroup label="IELTS Courses">
-                <option value="ielts-regular">IELTS Regular (AC/GT)</option>
-                <option value="ielts-fast-track">IELTS Fast Track</option>
-                <option value="ielts-platinum">IELTS Platinum</option>
-                <option value="ielts-online">IELTS Live/Online</option>
-                <option value="ielts-skill-focus">IELTS Skill Focus</option>
-                <option value="executive-ielts">Executive IELTS (Fri/Sat)</option>
-              </optgroup>
-              <optgroup label="PTE">
-                <option value="pte-academic">PTE Academic</option>
-              </optgroup>
-              <optgroup label="Spoken English">
-                <option value="spoken-english">Spoken English</option>
-                <option value="business-english">Business English for Professionals</option>
-                <option value="spoken-english-online">Spoken English (Online)</option>
-                <option value="foundation-english">Foundation English & Phonetics</option>
-              </optgroup>
-            </select>
-          </div>
-          <div class="field">
-            <label>Password</label>
-            <div class="input-wrap">
-              <input type="password" id="signupPassword" placeholder="Min. 8 characters">
-              <button class="toggle-pw" onclick="togglePw('signupPassword')">Show</button>
-            </div>
-          </div>
-
-          <button class="btn-primary" onclick="handleSignup()">
-            <span>Create Account</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M5 12h14M12 5l7 7-7 7" />
-            </svg>
-          </button>
-          <div id="signupError" class="error-msg hidden"></div>
-          <p class="form-note">Account requires admin approval before access.</p>
-        </div>
-
+          <label class="field"><span class="field__label">Email</span><input name="email" type="email" autocomplete="email" required></label>
+          <label class="field"><span class="field__label">Phone</span><input name="phone" type="tel" autocomplete="tel" placeholder="+880 1XXX-XXXXXX"></label>
+          <label class="field"><span class="field__label">Course</span>
+            <select name="courses" id="signup-courses" multiple required></select>
+            <span class="field__hint">Hold Ctrl (or ⌘) to choose more than one.</span></label>
+          <label class="field"><span class="field__label">Password</span>
+            <span class="password">
+              <input name="password" type="password" autocomplete="new-password" minlength="8" required>
+              <button type="button" class="btn btn--ghost btn--sm" data-action="toggle-password">Show</button>
+            </span>
+            <span class="field__hint">At least 8 characters.</span></label>
+          <div class="form-actions"><button class="btn btn--primary btn--block" type="submit">Create account</button></div>
+        </form>
       </div>
-    </div>
-  </div>
-
-
-  <!-- Forgot Password Modal -->
-  <div class="modal-backdrop hidden" id="forgotPasswordModal">
-    <div class="modal">
-      <div class="modal-header">
-        <h3>Forgot Password</h3>
-        <button class="modal-close" onclick="closeForgotPasswordModal()">×</button>
-      </div>
-      <p style="font-size:0.9rem;color:var(--gray-500);line-height:1.5;margin-bottom:18px">
-        Enter your account email. For security, the admin team will verify your identity before resetting your password.
-      </p>
-      <div class="field">
-        <label>Email</label>
-        <input type="email" id="forgotEmail" placeholder="you@example.com" autocomplete="email">
-      </div>
-      <button class="btn-primary" onclick="handleForgotPassword()">
-        <span>Request Password Help</span>
-      </button>
-      <div id="forgotPasswordMsg" class="error-msg hidden"></div>
-    </div>
-  </div>
-
-  <script src="js/app-data.js?v=57"></script>
-  <script src="js/api-client.js?v=57"></script>
-  <script src="js/auth.js?v=57"></script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js?v=57', { updateViaCache: 'none' });
-
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        console.log('New version ready.');
-      });
-    }
-  </script>
+    </section>
+  </main>
 </body>
-
 </html>

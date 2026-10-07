@@ -1,14 +1,14 @@
 {
   "name": "Loomis LMS",
   "short_name": "Loomis LMS",
-  "description": "Loomis LMS",
+  "description": "Classes, fees, attendance and notices for your English course.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#FF7F50",
+  "background_color": "#f5f6f8",
+  "theme_color": "#0f5e7a",
   "icons": [
     {
-      "src": "assets/intelqong-logo.svg",
+      "src": "/assets/logo.svg",
       "type": "image/svg+xml",
       "sizes": "any",
       "purpose": "any maskable"
