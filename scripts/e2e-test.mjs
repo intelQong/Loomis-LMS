@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-const BASE_URL = 'http://127.0.0.1:8788';
+const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8788';
 
 async function waitServerReady(retries = 30) {
   for (let i = 0; i < retries; i++) {
@@ -51,7 +51,7 @@ async function runTests() {
   const adminPassword = 'Password123!';
 
   // Super admin configured in .dev.vars
-  const configuredAdminEmail = 'admin@test.com';
+  const configuredAdminEmail = process.env.SUPER_ADMIN_EMAIL || 'admin@test.com';
 
   const signupRes = await fetch(`${BASE_URL}/api/auth/signup`, {
     method: 'POST',
