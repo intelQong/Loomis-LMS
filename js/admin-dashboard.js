@@ -148,10 +148,10 @@ async function loadCalendar() {
     tbody.innerHTML = data.calendar.map(c => `
       <tr>
         <td style="font-weight:600">${formatDate(c.date)}</td>
-        <td><span class="badge badge-${c.type}">${c.type}</span></td>
-        <td style="font-weight:500">${c.title}</td>
+        <td><span class="badge badge-${escapeHtml(c.type)}">${escapeHtml(c.type)}</span></td>
+        <td style="font-weight:500">${escapeHtml(c.title)}</td>
         <td>
-          <button class="btn-xs btn-xs-suspend" onclick="deleteCalendarEntry('${c.id}')">Delete</button>
+          <button class="btn-xs btn-xs-suspend" onclick="deleteCalendarEntry('${escapeHtml(c.id)}')">Delete</button>
         </td>
       </tr>
     `).join('');
@@ -316,10 +316,10 @@ function renderPendingList() {
     return `
       <div class="pending-item" style="border: 1px solid var(--gray-100); padding: 12px; border-radius: 10px; background: var(--gray-50); display: flex; flex-direction: column; gap: 8px;">
         <div class="pending-info" style="margin:0">
-          <div class="pending-name" style="font-size: 0.95rem; font-weight: 600;">${s.firstName} ${s.lastName}</div>
+          <div class="pending-name" style="font-size: 0.95rem; font-weight: 600;">${escapeHtml(s.firstName)} ${escapeHtml(s.lastName)}</div>
           <div class="pending-meta" style="font-size: 0.8rem; line-height: 1.4;">
-            ${courseNames}<br>
-            <span style="color:var(--gray-400)">${s.phone || s.email}</span>
+            ${escapeHtml(courseNames)}<br>
+            <span style="color:var(--gray-400)">${escapeHtml(s.phone || s.email)}</span>
           </div>
         </div>
         <div class="action-btns" style="margin-top: auto; padding-top: 8px; border-top: 1px solid var(--gray-200); display: flex; gap: 8px;">
@@ -355,11 +355,11 @@ function renderStudentsTable(students) {
     return `
       <tr>
         <td>
-          <div style="font-weight:500">${s.firstName} ${s.lastName}</div>
-          <div style="font-size:0.8rem;color:var(--gray-400)">${s.email}</div>
+          <div style="font-weight:500">${escapeHtml(s.firstName)} ${escapeHtml(s.lastName)}</div>
+          <div style="font-size:0.8rem;color:var(--gray-400)">${escapeHtml(s.email)}</div>
         </td>
-        <td>${courseNames}</td>
-        <td><span class="badge ${statusClass}">${s.status || 'pending'}</span></td>
+        <td>${escapeHtml(courseNames)}</td>
+        <td><span class="badge ${statusClass}">${escapeHtml(s.status || 'pending')}</span></td>
         <td>${s.enrolledDate ? formatDate(s.enrolledDate) : '—'}</td>
         <td style="font-weight:500;color:var(--teal)">${expiryStr}</td>
         <td>
@@ -597,8 +597,8 @@ function renderNotifTable(notifs) {
     return `
       <tr>
         <td>
-          <div style="font-weight:500">${n.title}</div>
-          <div style="font-size:0.8rem;color:var(--gray-400);margin-top:2px">${n.body.substring(0, 60)}${n.body.length > 60 ? '...' : ''}</div>
+          <div style="font-weight:500">${escapeHtml(n.title)}</div>
+          <div style="font-size:0.8rem;color:var(--gray-400);margin-top:2px">${escapeHtml(n.body.substring(0, 60))}${n.body.length > 60 ? '...' : ''}</div>
         </td>
         <td>${target}</td>
         <td>${date}</td>
@@ -651,7 +651,7 @@ function populateNotifStudentSelect(students) {
   const sel = document.getElementById('notifStudent');
   sel.innerHTML = students
     .filter(s => s.status === 'active')
-    .map(s => `<option value="${s.id}">${s.firstName} ${s.lastName} (${s.email})</option>`)
+    .map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(`${s.firstName} ${s.lastName} (${s.email})`)}</option>`)
     .join('');
 }
 
@@ -969,15 +969,15 @@ function renderServicesManageList(services) {
   container.innerHTML = services.map(s => `
     <div class="card" style="display:flex; flex-direction:column; gap:12px; padding:16px;">
       <div style="display:flex; align-items:center; gap:12px;">
-        <div style="font-size:1.5rem;">${s.icon.startsWith('http') ? `<img src="${s.icon}" style="width:32px;height:32px;object-fit:contain">` : s.icon}</div>
+        <div style="font-size:1.5rem;">${safeMediaUrl(s.icon) ? `<img src="${escapeHtml(safeMediaUrl(s.icon))}" style="width:32px;height:32px;object-fit:contain">` : escapeHtml(s.icon)}</div>
         <div style="flex:1">
-          <div style="font-weight:600; color:var(--gray-800)">${s.name}</div>
-          <div style="font-size:0.8rem; color:var(--gray-500); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:180px">${s.url}</div>
+          <div style="font-weight:600; color:var(--gray-800)">${escapeHtml(s.name)}</div>
+          <div style="font-size:0.8rem; color:var(--gray-500); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:180px">${escapeHtml(s.url)}</div>
         </div>
       </div>
-      <div style="font-size:0.85rem; color:var(--gray-600); line-height:1.4">${s.desc}</div>
+      <div style="font-size:0.85rem; color:var(--gray-600); line-height:1.4">${escapeHtml(s.desc)}</div>
       <div style="margin-top:auto; padding-top:12px; border-top:1px solid var(--gray-50); display:flex; justify-content:flex-end;">
-        <button class="btn-xs btn-xs-suspend" onclick="deleteService('${s.id}')">Delete</button>
+        <button class="btn-xs btn-xs-suspend" onclick="deleteService('${escapeHtml(s.id)}')">Delete</button>
       </div>
     </div>
   `).join('');
@@ -1107,16 +1107,16 @@ async function loadAuditLogs() {
     tbody.innerHTML = data.logs.map(log => `
       <tr>
         <td style="font-size:0.8rem; color:var(--gray-500)">${formatAuditDate(log.created_at)}</td>
-        <td style="font-weight:500">${log.admin_email || 'System'}</td>
-        <td><code style="background:var(--gray-100); padding:2px 6px; border-radius:4px; font-size:0.75rem">${log.action || 'UNKNOWN'}</code></td>
-        <td style="font-size:0.85rem">${log.details || '—'}</td>
+        <td style="font-weight:500">${escapeHtml(log.admin_email || 'System')}</td>
+        <td><code style="background:var(--gray-100); padding:2px 6px; border-radius:4px; font-size:0.75rem">${escapeHtml(log.action || 'UNKNOWN')}</code></td>
+        <td style="font-size:0.85rem">${escapeHtml(log.details || '—')}</td>
       </tr>
     `).join('');
   } catch (err) {
     console.error(err);
     const tbody = document.getElementById('auditLogList');
     if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:32px;color:var(--red)">Unable to load audit logs: ${err.message}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:32px;color:var(--red)">Unable to load audit logs: ${escapeHtml(err.message)}</td></tr>`;
     }
   }
 }

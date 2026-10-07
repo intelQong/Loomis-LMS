@@ -115,6 +115,10 @@ async function signup({ request, env }) {
 
   const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
   if (existing) throw httpError('An account with this email already exists.', 409);
+  // The super-admin address is auto-promoted on login, so it may only be claimed while no admin exists.
+  if (isSuperAdminEmail(email) && await env.DB.prepare("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").first()) {
+    throw httpError('Registration is closed for this address.', 403);
+  }
 
   const { salt, hash: passwordHash } = await createPasswordHash(password);
   const id = crypto.randomUUID();
@@ -652,8 +656,8 @@ async function requireUser({ request, env }) {
   const row = await env.DB.prepare(`
     SELECT users.* FROM sessions
     JOIN users ON users.id = sessions.user_id
-    WHERE sessions.id = ? AND sessions.expires_at > CURRENT_TIMESTAMP
-  `).bind(sessionId).first();
+    WHERE sessions.id = ? AND sessions.expires_at > ?
+  `).bind(sessionId, new Date().toISOString()).first();
 
   if (!row) throw httpError('Not authenticated.', 401);
   if (row.status !== 'active') throw httpError('Account is not active.', 403);

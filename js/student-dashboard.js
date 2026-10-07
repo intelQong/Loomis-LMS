@@ -226,9 +226,9 @@ function renderPayments() {
       tbody.innerHTML = data.payments.map(p => `
         <tr>
           <td>${formatDate(p.date)}</td>
-          <td>${p.description || 'Payment'}</td>
+          <td>${escapeHtml(p.description || 'Payment')}</td>
           <td>৳${(p.amount || 0).toLocaleString()}</td>
-          <td><span class="badge badge-success">${p.status || 'Received'}</span></td>
+          <td><span class="badge badge-success">${escapeHtml(p.status || 'Received')}</span></td>
         </tr>
       `).join('');
     }).catch(() => { });
@@ -252,8 +252,8 @@ function renderPayments() {
             <div class="installment-content">
               <div class="installment-info">
                 <div class="installment-date">${date}</div>
-                <div class="installment-desc">${inst.description || 'Scheduled Instalment'}</div>
-                <div><span class="installment-status-badge status-${status}">${status}</span></div>
+                <div class="installment-desc">${escapeHtml(inst.description || 'Scheduled Instalment')}</div>
+                <div><span class="installment-status-badge status-${escapeHtml(status)}">${escapeHtml(status)}</span></div>
               </div>
               <div class="installment-amount">৳${inst.amount.toLocaleString()}</div>
             </div>
@@ -277,10 +277,10 @@ async function renderServices() {
       return;
     }
     grid.innerHTML = services.map(p => `
-      <a class="portal-card" href="${p.url}" target="${p.url.startsWith('http') ? '_blank' : '_self'}">
-        <div class="portal-icon">${p.icon && p.icon.startsWith('http') ? `<img src="${p.icon}" style="width:40px;height:40px;object-fit:contain">` : 'Link'}</div>
-        <div class="portal-name">${p.name}</div>
-        <div class="portal-desc">${p.desc}</div>
+      <a class="portal-card" href="${escapeHtml(safeExternalUrl(p.url) || '#')}" target="${p.url.startsWith('http') ? '_blank' : '_self'}" rel="noopener noreferrer">
+        <div class="portal-icon">${safeMediaUrl(p.icon) && p.icon.startsWith('http') ? `<img src="${escapeHtml(safeMediaUrl(p.icon))}" style="width:40px;height:40px;object-fit:contain">` : 'Link'}</div>
+        <div class="portal-name">${escapeHtml(p.name)}</div>
+        <div class="portal-desc">${escapeHtml(p.desc)}</div>
         <div class="portal-arrow">→</div>
       </a>
     `).join('');
@@ -302,9 +302,9 @@ async function loadCalendar() {
     tbody.innerHTML = data.calendar.map(c => `
       <tr>
         <td style="font-weight:600">${formatDate(c.date)}</td>
-        <td><span class="badge badge-${c.type}">${c.type}</span></td>
-        <td style="font-weight:500">${c.title}</td>
-        <td style="font-size:0.85rem; color:var(--gray-600)">${c.desc}</td>
+        <td><span class="badge badge-${escapeHtml(c.type)}">${escapeHtml(c.type)}</span></td>
+        <td style="font-weight:500">${escapeHtml(c.title)}</td>
+        <td style="font-size:0.85rem; color:var(--gray-600)">${escapeHtml(c.desc)}</td>
       </tr>
     `).join('');
   } catch (err) {
@@ -341,7 +341,7 @@ function renderProfile() {
   document.getElementById('profileFields').innerHTML = fields.map(f => `
     <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--gray-100)">
       <span style="font-size:0.875rem;color:var(--gray-500)">${f.label}</span>
-      <span style="font-size:0.9rem;font-weight:500;color:var(--gray-800)">${f.value}</span>
+      <span style="font-size:0.9rem;font-weight:500;color:var(--gray-800)">${escapeHtml(f.value)}</span>
     </div>
   `).join('');
 }
@@ -520,10 +520,10 @@ function renderNotifications(notifs) {
     const isUnread = !readIds.includes(n.id);
     const date = formatDate(n.createdAt);
     return `
-      <div class="notif-item ${isUnread ? 'unread' : ''}" onclick="markRead('${n.id}')">
-        ${n.imageUrl ? `<img src="${n.imageUrl}" style="width:100%;height:100px;object-fit:cover;border-radius:6px;margin-bottom:10px">` : ''}
-        <div class="notif-item-title">${n.title}</div>
-        <div class="notif-item-body">${n.body}</div>
+      <div class="notif-item ${isUnread ? 'unread' : ''}" onclick="markRead('${escapeHtml(n.id)}')">
+        ${safeMediaUrl(n.imageUrl) ? `<img src="${escapeHtml(safeMediaUrl(n.imageUrl))}" style="width:100%;height:100px;object-fit:cover;border-radius:6px;margin-bottom:10px">` : ''}
+        <div class="notif-item-title">${escapeHtml(n.title)}</div>
+        <div class="notif-item-body">${escapeHtml(n.body)}</div>
         <div class="notif-item-time">${date}</div>
       </div>
     `;
@@ -535,14 +535,14 @@ function renderNotifications(notifs) {
       const isUnread = !readIds.includes(n.id);
       const date = formatDate(n.createdAt);
       return `
-        <tr style="cursor:pointer; ${isUnread ? 'background:var(--gray-50);font-weight:500;' : ''}" onclick="markRead('${n.id}')">
+        <tr style="cursor:pointer; ${isUnread ? 'background:var(--gray-50);font-weight:500;' : ''}" onclick="markRead('${escapeHtml(n.id)}')">
           <td>
             ${isUnread ? '<span class="nav-badge" style="display:inline-block;margin-right:8px">New</span>' : ''}
-            ${n.title}
+            ${escapeHtml(n.title)}
           </td>
           <td style="color:var(--gray-600)">
-            ${n.imageUrl ? `<img src="${n.imageUrl}" style="width:40px;height:40px;object-fit:cover;border-radius:4px;margin-right:10px;vertical-align:middle">` : ''}
-            ${n.body}
+            ${safeMediaUrl(n.imageUrl) ? `<img src="${escapeHtml(safeMediaUrl(n.imageUrl))}" style="width:40px;height:40px;object-fit:cover;border-radius:4px;margin-right:10px;vertical-align:middle">` : ''}
+            ${escapeHtml(n.body)}
           </td>
           <td style="color:var(--gray-400)">${date}</td>
 
@@ -613,14 +613,14 @@ async function loadAttendance() {
       return `
         <tr>
           <td style="font-weight:600">${formatDate(a.date)}</td>
-          <td><span class="badge ${statusClass}">${a.status.toUpperCase()}</span></td>
-          <td style="font-size:0.85rem">${a.course_id || 'General'}</td>
-          <td style="font-size:0.85rem;color:var(--gray-500)">${a.notes || '—'}</td>
+          <td><span class="badge ${statusClass}">${escapeHtml(a.status.toUpperCase())}</span></td>
+          <td style="font-size:0.85rem">${escapeHtml(a.course_id || 'General')}</td>
+          <td style="font-size:0.85rem;color:var(--gray-500)">${escapeHtml(a.notes || '—')}</td>
         </tr>
       `;
     }).join('');
   } catch (err) {
     console.error(err);
-    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:32px;color:var(--danger)">Error: ${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:32px;color:var(--danger)">Error: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
