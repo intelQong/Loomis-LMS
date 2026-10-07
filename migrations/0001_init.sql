@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS users (
   password_salt TEXT NOT NULL,
   total_paid INTEGER NOT NULL DEFAULT 0,
   total_due INTEGER NOT NULL DEFAULT 0,
+  -- Was only ever added at runtime; declared here so fresh installs match long-running ones.
+  -- (A later ADD COLUMN migration would fail on databases that already have it.)
+  discount INTEGER NOT NULL DEFAULT 0,
   enrolled_date TEXT DEFAULT CURRENT_TIMESTAMP,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP
