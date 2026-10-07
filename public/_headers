@@ -3,27 +3,19 @@
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; frame-src https:; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests
 
-# HTML pages: always revalidate, never serve stale
+# Always revalidate: after a deploy nobody runs old JS against the new API.
+# Unchanged files cost only a 304 (Pages serves ETags).
 /*.html
-  Cache-Control: no-cache, must-revalidate
-
+  Cache-Control: no-cache
 /
-  Cache-Control: no-cache, must-revalidate
-
-# Allow HTTPS iframe embeds for admin-created announcement videos
-/student-dashboard.html
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; frame-src https:; upgrade-insecure-requests
-
-/student
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; frame-src https:; upgrade-insecure-requests
-
+  Cache-Control: no-cache
 /js/*
-  Cache-Control: public, max-age=86400
-
+  Cache-Control: no-cache
 /styles/*
-  Cache-Control: public, max-age=86400
-
+  Cache-Control: no-cache
+/data/*
+  Cache-Control: no-cache
 /assets/*
   Cache-Control: public, max-age=604800

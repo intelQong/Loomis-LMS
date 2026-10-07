@@ -24,20 +24,9 @@ async function runTests() {
   // 1. Static asset and HTML checks
   console.log('🔹 1. Testing static assets and HTML delivery...');
   for (const path of [
-    '/index.html',
-    '/student-dashboard.html',
-    '/admin-dashboard.html',
-    '/manifest.json',
-    '/sw.js',
-    '/js/app-data.js',
-    '/js/api-client.js',
-    '/js/auth.js',
-    '/js/student-dashboard.js',
-    '/js/admin-dashboard.js',
-    '/styles/main.css',
-    '/styles/auth.css',
-    '/styles/dashboard.css',
-    '/styles/admin.css'
+    '/index.html', '/student-dashboard.html', '/admin-dashboard.html', '/manifest.json', '/sw.js',
+    '/styles/app.css', '/data/courses.js', '/data/center.js', '/js/core/dom.js', '/js/pages/login.js',
+    '/js/admin/main.js', '/js/student/main.js'
   ]) {
     const res = await fetch(`${BASE_URL}${path}`);
     assert.equal(res.status, 200, `Failed to load ${path}`);
