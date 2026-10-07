@@ -49,3 +49,23 @@ export function greeting(now = new Date()) {
 export function fullName(person) {
   return `${person?.firstName || ''} ${person?.lastName || ''}`.trim() || '—';
 }
+
+// 'YYYY-MM-DD' plus n months, clamped to the month's last day (Jan 31 + 1 → Feb 28).
+// Shared with the API (functions/_lib/students.js).
+export function addMonths(isoDate, n) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + n, 1));
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(d, lastDay));
+  return first.toISOString().slice(0, 10);
+}
+
+// Monthly plan covering `total` (the whole course fee — installment status is worked out
+// against everything credited, so plans must cover the full fee). Remainder goes last.
+export function splitPlan(total, count, firstDue) {
+  const base = Math.floor(total / count);
+  return Array.from({ length: count }, (_, i) => ({
+    dueDate: addMonths(firstDue, i),
+    amount: i === count - 1 ? total - base * (count - 1) : base
+  }));
+}

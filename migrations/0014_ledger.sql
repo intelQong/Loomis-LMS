@@ -1,5 +1,7 @@
 -- Payments become an append-only ledger; balances are derived from it.
 --   balance = users.fees_charged - SUM(payment + discount + correction - refund)
+-- A correction with corrects_id adjusts what it corrects (paid or discount); without one
+-- it is a fee adjustment.
 -- users.total_paid / users.discount / users.total_due are no longer written after this.
 
 ALTER TABLE payments ADD COLUMN kind TEXT NOT NULL DEFAULT 'payment'
@@ -16,19 +18,25 @@ UPDATE users
 SET fees_charged = COALESCE(total_due, 0) + COALESCE(total_paid, 0) + COALESCE(discount, 0)
 WHERE role = 'student';
 
--- One opening-balance correction per student whose totals were set without payment rows,
--- so every balance is unchanged by this migration.
-INSERT INTO payments (id, user_id, amount, description, status, kind, note, recorded_by, date)
-SELECT lower(hex(randomblob(16))), u.id, gap, 'Opening balance', 'Received', 'correction',
-       'Migrated from pre-ledger totals', 'system', CURRENT_TIMESTAMP
+-- Legacy totals become ledger rows of the matching kind, so every balance is unchanged
+-- and "paid" / "discount" keep their meaning:
+--   the legacy discount        -> one 'discount' row
+--   paid not yet in payments   -> one 'payment' row (or a 'refund' if the total was lowered)
+INSERT INTO payments (id, user_id, amount, description, status, kind, method, note, recorded_by, date)
+SELECT lower(hex(randomblob(16))), id, discount, 'Discount', 'Received', 'discount', '', 'Migrated: discount before ledger', 'system', COALESCE(updated_at, CURRENT_TIMESTAMP)
+FROM users WHERE role = 'student' AND COALESCE(discount, 0) > 0;
+
+INSERT INTO payments (id, user_id, amount, description, status, kind, method, note, recorded_by, date)
+SELECT lower(hex(randomblob(16))), id, ABS(gap), 'Opening balance', 'Received', CASE WHEN gap > 0 THEN 'payment' ELSE 'refund' END,
+       'Migrated', 'Migrated: paid before ledger', 'system', stamp
 FROM (
-  SELECT id,
-         COALESCE(total_paid, 0) + COALESCE(discount, 0)
-           - COALESCE((SELECT SUM(amount) FROM payments p WHERE p.user_id = users.id), 0) AS gap
+  SELECT id, COALESCE(updated_at, CURRENT_TIMESTAMP) AS stamp,
+         COALESCE(total_paid, 0)
+           - COALESCE((SELECT SUM(amount) FROM payments p WHERE p.user_id = users.id AND p.kind = 'payment'), 0) AS gap
   FROM users
   WHERE role = 'student'
-) u
-WHERE u.gap <> 0;
+)
+WHERE gap <> 0;
 
 -- Notifications gain a 'course' audience. SQLite cannot alter a CHECK constraint,
 -- so the table is rebuilt (nothing references it by foreign key).

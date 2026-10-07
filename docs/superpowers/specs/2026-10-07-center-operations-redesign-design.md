@@ -36,7 +36,9 @@ Rules:
 - **Balance due** = `fees_charged` − Σpayment − Σdiscount + Σrefund − Σcorrection, computed in SQL. A positive correction reduces the balance.
 - **`users.discount` schema gap:** this column was only ever created by runtime `ensureColumns`. It is added to `0001_init.sql` so fresh installs have it; existing databases already have it from runtime code, and wrangler does not re-run applied migrations. A new migration cannot add it, because `ADD COLUMN` would fail on databases that already have it.
 - Existing rows get `kind='payment'`.
-- **Backfill:** for each student, insert one `correction` row "Opening balance" = `total_paid + discount − Σ(existing payments)` when non-zero, so post-migration balance equals pre-migration `total_due − total_paid − discount`.
+- **Backfill:** for each student, insert a `discount` row for the legacy discount and a `payment` row for `total_paid − Σ(existing payments)` (a `refund` row if negative), so the post-migration balance equals the pre-migration `total_due` (which already was the remaining balance).
+- **Corrections** that point at a payment/refund (`corrects_id`) adjust *paid* and *collected*; at a discount, *discount*; unlinked corrections are fee adjustments.
+- **Plans cover the whole fee** (installment status is derived from all credit).
 - `users.total_paid` and `users.discount` are no longer written or read. Columns are left in place.
 - Installments remain the schedule (amount + due date). Paid/overdue status is derived: walk installments by due date, allocating the ledger's net paid total; an unallocated installment past its due date is overdue. The stored `status` column is ignored.
 

@@ -2,12 +2,16 @@
 import { normalizeCourseIds } from './catalog.js';
 import { isSuperAdminEmail } from './auth.js';
 
-// paid = payments - refunds; credited additionally includes discounts and corrections.
+// credited = everything that reduces the balance. paid / discount also include corrections
+// that point at a payment/refund or a discount, so fixing a mistake fixes the totals.
+const ROWS = `FROM payments p LEFT JOIN payments o ON o.id = p.corrects_id WHERE p.user_id = users.id`;
+export const PAID_CASE = `CASE WHEN p.kind = 'payment' THEN p.amount WHEN p.kind = 'refund' THEN -p.amount
+  WHEN p.kind = 'correction' AND o.kind IN ('payment', 'refund') THEN p.amount ELSE 0 END`;
 export const USER_SELECT = `
   SELECT users.*,
-    COALESCE((SELECT SUM(CASE kind WHEN 'payment' THEN amount WHEN 'refund' THEN -amount ELSE 0 END) FROM payments WHERE payments.user_id = users.id), 0) AS ledger_paid,
-    COALESCE((SELECT SUM(CASE kind WHEN 'discount' THEN amount ELSE 0 END) FROM payments WHERE payments.user_id = users.id), 0) AS ledger_discount,
-    COALESCE((SELECT SUM(CASE kind WHEN 'refund' THEN -amount ELSE amount END) FROM payments WHERE payments.user_id = users.id), 0) AS ledger_credited
+    COALESCE((SELECT SUM(${PAID_CASE}) ${ROWS}), 0) AS ledger_paid,
+    COALESCE((SELECT SUM(CASE WHEN p.kind = 'discount' OR (p.kind = 'correction' AND o.kind = 'discount') THEN p.amount ELSE 0 END) ${ROWS}), 0) AS ledger_discount,
+    COALESCE((SELECT SUM(CASE WHEN p.kind = 'refund' THEN -p.amount ELSE p.amount END) ${ROWS}), 0) AS ledger_credited
   FROM users`;
 
 export function serializeUser(row) {

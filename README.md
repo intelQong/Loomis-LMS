@@ -128,8 +128,9 @@ balance  = users.fees_charged − credited
 ```
 - `fees_charged` is set from the catalog when a student is created or approved, and recalculated only when their course list changes.
 - Payments and discounts can't exceed the balance; refunds can't exceed what was paid; a correction needs a reason and may be negative (adds back to the balance). Mistakes are fixed by adding a correction, so history is never rewritten.
-- Installment status: credited money is applied to installments in due-date order; fully covered ⇒ *paid*, otherwise *overdue* if past due, else *due*.
-- Migration `0014` converted the old `total_paid`/`discount` totals into one "Opening balance" correction per student, so every balance was identical before and after (covered by `scripts/test-migration.mjs`).
+- A correction made from a ledger row ("Correct…") points at that row (`corrects_id`) and adjusts what it corrects: a corrected payment or refund changes *paid* and *collected*, a corrected discount changes *discount*. A correction with no target is a fee adjustment.
+- Installment plans cover the whole course fee. Credited money is applied to installments in due-date order; fully covered ⇒ *paid*, otherwise *overdue* if past due, else *due*.
+- Migration `0014` turned the old totals into ledger rows of the matching kind — the legacy discount as a `discount` row, paid amounts missing from `payments` as a `payment` (or `refund` if the total had been lowered) — so every balance, paid and discount figure was identical before and after (covered by `scripts/test-migration.mjs`).
 
 ## API
 

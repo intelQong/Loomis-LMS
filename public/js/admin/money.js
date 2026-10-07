@@ -2,7 +2,7 @@
 import { h, render } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { openDialog, closeDialog, field, submitForm, toast, empty, badge } from '../core/ui.js';
-import { money, date, todayIn, fullName } from '../core/format.js';
+import { money, date, todayIn, fullName, splitPlan } from '../core/format.js';
 import { courseNames } from '../core/catalog.js';
 import { pageHead } from '../core/shell.js';
 import { CENTER } from '/data/center.js';
@@ -118,20 +118,16 @@ export function editPlan(student, current) {
 
     const count = h('input', { type: 'number', min: 1, max: 24, value: 3, 'aria-label': 'Number of installments' });
     const first = h('input', { type: 'date', value: todayIn(), 'aria-label': 'First due date' });
-    const split = h('button', { type: 'button', class: 'btn btn--sm' }, 'Split balance evenly');
+    const split = h('button', { type: 'button', class: 'btn btn--sm' }, 'Split fee evenly');
     split.addEventListener('click', () => {
       const n = Math.max(1, Math.min(24, Number(count.value) || 1));
-      const base = Math.floor(student.balance / n);
       rows.replaceChildren();
-      for (let i = 0; i < n; i += 1) {
-        const d = new Date(`${first.value || todayIn()}T00:00:00Z`);
-        d.setUTCMonth(d.getUTCMonth() + i);
-        addRow({ dueDate: d.toISOString().slice(0, 10), amount: i === n - 1 ? student.balance - base * (n - 1) : base });
-      }
+      splitPlan(student.feesCharged, n, first.value || todayIn()).forEach(addRow);
       sum();
     });
 
     const form = h('form', { class: 'form', novalidate: true },
+      h('p', { class: 'form-note' }, 'A plan covers the whole course fee. Payments already made count towards the earliest installments.'),
       h('div', { class: 'row' }, field('Installments', count), field('First due', first), split),
       h('div', { class: 'plan-row muted small' }, h('span', 'Due date'), h('span', 'Amount (৳)'), h('span')),
       rows,

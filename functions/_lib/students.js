@@ -4,6 +4,7 @@ import { normalizeEmail, createPasswordHash, validatePasswordStrength, assertRat
 import { normalizeCourseIds, totalCourseFee } from './catalog.js';
 import { USER_SELECT, serializeUser, findUser } from './users.js';
 import { centerToday } from './time.js';
+import { splitPlan } from '../../public/js/core/format.js';
 
 export const STUDENT_STATUSES = ['pending', 'active', 'suspended'];
 
@@ -120,24 +121,6 @@ export async function resetPassword({ request, env }, user, { id }) {
   await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(student.id).run();
   await logAction(env, user, 'RESET_PASSWORD', `Reset password for ${student.email}`, student.id);
   return json({ ok: true });
-}
-
-// 'YYYY-MM-DD' plus n months, clamped to the month's last day (Jan 31 + 1 → Feb 28).
-export function addMonths(isoDate, n) {
-  const [y, m, d] = isoDate.split('-').map(Number);
-  const first = new Date(Date.UTC(y, m - 1 + n, 1));
-  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  first.setUTCDate(Math.min(d, lastDay));
-  return first.toISOString().slice(0, 10);
-}
-
-// Even split; the rounding remainder goes on the last installment.
-export function splitPlan(total, count, firstDue) {
-  const base = Math.floor(total / count);
-  return Array.from({ length: count }, (_, i) => ({
-    dueDate: addMonths(firstDue, i),
-    amount: i === count - 1 ? total - base * (count - 1) : base
-  }));
 }
 
 // Approves a pending signup and sets it up — courses, faculty, schedule, optional plan —

@@ -66,4 +66,20 @@ const s = (await admin.call('GET', '/api/money/summary?from=2000-01-01&to=2099-1
 assert.equal(s.collected, 2000, 'payments minus refunds in range');
 assert.equal(s.outstanding, 4700, 'sum of positive balances across students only');
 assert.equal((await faculty.call('GET', '/api/money/summary')).status, 403);
+// A correction that points at a payment adjusts "paid" and "collected"; one that points at a
+// discount adjusts the discount; an unlinked correction is a fee adjustment only.
+const fix = await as('fix@t.test');
+const fixLedger = body => admin.call('POST', `/api/students/${fix.user.id}/ledger`, body);
+const wrong = (await fixLedger({ kind: 'payment', amount: 5000 })).body.entry.id;
+await fixLedger({ kind: 'correction', amount: -2000, note: 'typed 5000, received 3000', correctsId: wrong });
+const disc = (await fixLedger({ kind: 'discount', amount: 1000 })).body.entry.id;
+await fixLedger({ kind: 'correction', amount: -400, note: 'discount was 600', correctsId: disc });
+await fixLedger({ kind: 'correction', amount: 100, note: 'fee waived' });
+const fixed = (await admin.call('GET', `/api/students/${fix.user.id}`)).body.student;
+assert.equal(fixed.paid, 3000, 'payment correction adjusts paid');
+assert.equal(fixed.discount, 600, 'discount correction adjusts discount');
+assert.equal(fixed.balance, 7000 - 3000 - 600 - 100);
+assert.equal((await fixLedger({ kind: 'refund', amount: 3500 })).status, 400, 'refund cap uses corrected paid');
+const after = (await admin.call('GET', '/api/money/summary?from=2000-01-01&to=2099-12-31')).body;
+assert.equal(after.collected, 2000 + 3000, 'collected counts the corrected payment');
 console.log('money ok');

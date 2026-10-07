@@ -1,7 +1,7 @@
 // Fees: the payment ledger and installment plans.
 import { json, httpError, readJson, required, oneOf, isIsoDate, positiveInt, text, logAction } from './http.js';
 import { loadStudentFor } from './students.js';
-import { USER_SELECT } from './users.js';
+import { USER_SELECT, PAID_CASE } from './users.js';
 import { centerToday } from './time.js';
 
 function serializeInstallment(row) {
@@ -137,8 +137,8 @@ export async function summary({ env }, user, params, url) {
   const from = isIsoDate(url.searchParams.get('from')) ? url.searchParams.get('from') : `${today.slice(0, 7)}-01`;
   const to = isIsoDate(url.searchParams.get('to')) ? url.searchParams.get('to') : today;
   const collected = await env.DB.prepare(`
-    SELECT COALESCE(SUM(CASE kind WHEN 'payment' THEN amount WHEN 'refund' THEN -amount ELSE 0 END), 0) AS total
-    FROM payments WHERE substr(date, 1, 10) BETWEEN ? AND ?`).bind(from, to).first();
+    SELECT COALESCE(SUM(${PAID_CASE}), 0) AS total
+    FROM payments p LEFT JOIN payments o ON o.id = p.corrects_id WHERE substr(p.date, 1, 10) BETWEEN ? AND ?`).bind(from, to).first();
 
   const { results: students } = await env.DB.prepare(`${USER_SELECT} WHERE role = 'student' AND status != 'suspended'`).all();
   const { results: plans } = await env.DB.prepare('SELECT id, user_id, amount, due_date FROM installments ORDER BY due_date').all();
