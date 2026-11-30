@@ -1,5 +1,5 @@
 // Fees: the payment ledger and installment plans.
-import { json, httpError, readJson, required, oneOf, isIsoDate, positiveInt, text, logAction } from './http.js';
+import { json, httpError, readJson, required, oneOf, isIsoDate, positiveInt, text, auditStatement } from './http.js';
 import { loadStudentFor } from './students.js';
 import { USER_SELECT, PAID_CASE } from './users.js';
 import { centerToday } from './time.js';
@@ -81,8 +81,11 @@ export async function saveInstallments({ request, env }: ApiContext, user: UserR
     return env.DB.prepare('INSERT INTO installments (id, user_id, amount, due_date, description) VALUES (?, ?, ?, ?, ?)')
       .bind(crypto.randomUUID(), student.id, positiveInt(inst.amount, `Installment ${i + 1} amount`), dueDate, text(inst.description, 120));
   });
-  await env.DB.batch([env.DB.prepare('DELETE FROM installments WHERE user_id = ?').bind(student.id), ...inserts]);
-  await logAction(env, user, 'SAVE_PLAN', `Saved ${rows.length}-installment plan for ${student.email}`, student.id);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM installments WHERE user_id = ?').bind(student.id),
+    ...inserts,
+    auditStatement(env, user, 'SAVE_PLAN', `Saved ${rows.length}-installment plan for ${student.email}`, student.id)
+  ]);
   return json({ ok: true });
 }
 
@@ -187,13 +190,15 @@ export async function addLedgerEntry({ request, env }: ApiContext, user: UserRec
     correctsId
   };
   const entryId = crypto.randomUUID();
-  await env.DB.prepare(`INSERT INTO payments (id, user_id, amount, description, status, kind, method, note, recorded_by, corrects_id, date)
-    VALUES (?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?)`)
-    .bind(entryId, student.id, payload.amount, note || payload.kind, payload.kind, payload.method,
-      payload.note, user.id, payload.correctsId, new Date().toISOString()).run();
   const newBalance = balance - (payload.kind === 'refund' ? -payload.amount : payload.amount);
-  await logAction(env, user, `LEDGER_${payload.kind.toUpperCase()}`,
-    `${payload.kind} ৳${payload.amount} for ${student.email}; balance ৳${balance} → ৳${newBalance}`, student.id);
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO payments (id, user_id, amount, description, status, kind, method, note, recorded_by, corrects_id, date)
+      VALUES (?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?)`)
+      .bind(entryId, student.id, payload.amount, note || payload.kind, payload.kind, payload.method,
+        payload.note, user.id, payload.correctsId, new Date().toISOString()),
+    auditStatement(env, user, `LEDGER_${payload.kind.toUpperCase()}`,
+      `${payload.kind} ৳${payload.amount} for ${student.email}; balance ৳${balance} → ৳${newBalance}`, student.id)
+  ]);
   const response: LedgerEntryCreatedResponse = { entry: { id: entryId, kind: payload.kind, amount: payload.amount }, balance: newBalance };
   return json(response, 201);
 }

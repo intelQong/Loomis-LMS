@@ -1,6 +1,6 @@
 // Super-admin user management and the audit log.
-import { json, httpError, readJson, required, oneOf, getCookie, clientIp, logAction } from './http.js';
-import { assertRateLimit, RATE_LIMITS, validatePasswordStrength, setPassword } from './auth.js';
+import { json, httpError, readJson, required, oneOf, getCookie, clientIp, auditStatement } from './http.js';
+import { assertRateLimit, RATE_LIMITS, validatePasswordStrength, passwordStatement } from './auth.js';
 import { USER_SELECT, serializeUser } from './users.js';
 import { isJsonObject, isUserRecord, type ApiContext, type RouteParams, type UserRecord, type UserRole } from './model.js';
 
@@ -31,6 +31,7 @@ export async function updateUser({ request, env }: ApiContext, user: UserRecord,
   if (!isUserRecord(target)) throw httpError('User not found.', 404);
   const set: Record<string, string> = {};
   const notes: string[] = [];
+  const statements: D1PreparedStatement[] = [];
   if (body.role !== undefined) {
     set.role = oneOf(body.role, ['student', 'faculty', 'admin'], 'role', 'role');
     notes.push(`role ${target.role} → ${set.role}`);
@@ -41,20 +42,21 @@ export async function updateUser({ request, env }: ApiContext, user: UserRecord,
   if (body.lastName !== undefined) { set.last_name = required(body.lastName, 'Last name', 'lastName'); notes.push('last name'); }
   const columns = Object.keys(set);
   if (columns.length) {
-    await env.DB.prepare(`UPDATE users SET ${columns.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
-      .bind(...columns.map(c => set[c]), new Date().toISOString(), id).run();
+    statements.push(env.DB.prepare(`UPDATE users SET ${columns.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
+      .bind(...columns.map(c => set[c]), new Date().toISOString(), id));
   }
   if (body.newPassword) {
     await assertRateLimit(env, `superadmin-reset:${clientIp(request)}:${user.id}`, RATE_LIMITS.adminPasswordReset);
     const newPassword = String(body.newPassword);
     validatePasswordStrength(newPassword, 'newPassword');
-    await setPassword(env, id, newPassword);
+    statements.push(await passwordStatement(env, id, newPassword));
     // Sign the target out everywhere — except the caller's own current session.
-    await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').bind(id, getCookie(request, 'loomis_session')).run();
+    statements.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').bind(id, getCookie(request, 'loomis_session')));
     notes.push('password reset');
   }
   if (!notes.length) throw httpError('No changes provided.', 400);
-  await logAction(env, user, 'UPDATE_USER', `Updated ${target.email}: ${notes.join(', ')}`, id);
+  statements.push(auditStatement(env, user, 'UPDATE_USER', `Updated ${target.email}: ${notes.join(', ')}`, id));
+  await env.DB.batch(statements);
   return json({ ok: true });
 }
 

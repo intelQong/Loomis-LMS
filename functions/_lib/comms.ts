@@ -1,5 +1,5 @@
 // Notifications (messages to students), announcements (banners), services (links), calendar.
-import { json, httpError, readJson, required, oneOf, text, isIsoDate, randomId, logAction } from './http.js';
+import { json, httpError, readJson, required, oneOf, text, isIsoDate, randomId, auditStatement } from './http.js';
 import { COURSES, normalizeCourseIds } from './catalog.js';
 import { loadStudentFor } from './students.js';
 import { isJsonObject, type ApiContext, type RouteParams, type UserRecord } from './model.js';
@@ -199,11 +199,13 @@ export async function createNotification({ request, env }: ApiContext, user: Use
   }
 
   const id = crypto.randomUUID();
-  await env.DB.prepare(`
+  await env.DB.batch([
+    env.DB.prepare(`
     INSERT INTO notifications (id, title, body, target_type, target_user_id, target_faculty_id, target_course_id, sent_by, sender_role, image_url)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).bind(id, title, message, targetType, target.user, target.faculty, target.course, user.id, user.role, imageUrl(body.imageUrl)).run();
-  await logAction(env, user, 'SEND_NOTIFICATION', `Sent "${title}" to ${targetType}${target.course ? ` (${target.course})` : ''}`, id);
+    `).bind(id, title, message, targetType, target.user, target.faculty, target.course, user.id, user.role, imageUrl(body.imageUrl)),
+    auditStatement(env, user, 'SEND_NOTIFICATION', `Sent "${title}" to ${targetType}${target.course ? ` (${target.course})` : ''}`, id)
+  ]);
   return json({ ok: true, id }, 201);
 }
 
@@ -258,9 +260,11 @@ export async function listAnnouncements({ env }: ApiContext): Promise<Response> 
 export async function createAnnouncement({ request, env }: ApiContext, user: UserRecord): Promise<Response> {
   const fields = announcementFields(await readJson(request));
   const id = randomId().slice(0, 16);
-  await env.DB.prepare(`INSERT INTO announcements (id, title, body, link_url, link_text, image_url, video_url, bg_gradient, active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`).bind(id, ...fields, new Date().toISOString()).run();
-  await logAction(env, user, 'CREATE_ANNOUNCEMENT', `Created announcement "${fields[0]}"`, id);
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO announcements (id, title, body, link_url, link_text, image_url, video_url, bg_gradient, active, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`).bind(id, ...fields, new Date().toISOString()),
+    auditStatement(env, user, 'CREATE_ANNOUNCEMENT', `Created announcement "${fields[0]}"`, id)
+  ]);
   return json({ ok: true, id }, 201);
 }
 
@@ -270,16 +274,20 @@ export async function updateAnnouncement({ request, env }: ApiContext, user: Use
     throw httpError('Announcement not found.', 404);
   }
   const fields = announcementFields(await readJson(request));
-  await env.DB.prepare(`UPDATE announcements SET title = ?, body = ?, link_url = ?, link_text = ?, image_url = ?, video_url = ?, bg_gradient = ?
-    WHERE id = ?`).bind(...fields, id).run();
-  await logAction(env, user, 'UPDATE_ANNOUNCEMENT', `Updated announcement "${fields[0]}"`, id);
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE announcements SET title = ?, body = ?, link_url = ?, link_text = ?, image_url = ?, video_url = ?, bg_gradient = ?
+      WHERE id = ?`).bind(...fields, id),
+    auditStatement(env, user, 'UPDATE_ANNOUNCEMENT', `Updated announcement "${fields[0]}"`, id)
+  ]);
   return json({ ok: true });
 }
 
 export async function deleteAnnouncement({ env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
   const { id } = params;
-  await env.DB.prepare('DELETE FROM announcements WHERE id = ?').bind(id).run();
-  await logAction(env, user, 'DELETE_ANNOUNCEMENT', `Deleted announcement ${id}`, id);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM announcements WHERE id = ?').bind(id),
+    auditStatement(env, user, 'DELETE_ANNOUNCEMENT', `Deleted announcement ${id}`, id)
+  ]);
   return json({ ok: true });
 }
 
@@ -297,16 +305,20 @@ export async function createService({ request, env }: ApiContext, user: UserReco
   if (!/^(https:\/\/[^\s"'<>]+|#[\w-]+)$/i.test(url)) throw httpError('Link must start with https:// (or be a #section).', 400, 'url');
   const icon = String(body.icon || '').trim();
   const id = crypto.randomUUID().slice(0, 8);
-  await env.DB.prepare('INSERT INTO other_services (id, name, desc, url, icon) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, name, text(body.desc, 300), url, icon ? imageUrl(icon, 'icon') : '').run();
-  await logAction(env, user, 'CREATE_SERVICE', `Added service "${name}"`, id);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO other_services (id, name, desc, url, icon) VALUES (?, ?, ?, ?, ?)')
+      .bind(id, name, text(body.desc, 300), url, icon ? imageUrl(icon, 'icon') : ''),
+    auditStatement(env, user, 'CREATE_SERVICE', `Added service "${name}"`, id)
+  ]);
   return json({ ok: true, id }, 201);
 }
 
 export async function deleteService({ env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
   const { id } = params;
-  await env.DB.prepare('DELETE FROM other_services WHERE id = ?').bind(id).run();
-  await logAction(env, user, 'DELETE_SERVICE', `Deleted service ${id}`, id);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM other_services WHERE id = ?').bind(id),
+    auditStatement(env, user, 'DELETE_SERVICE', `Deleted service ${id}`, id)
+  ]);
   return json({ ok: true });
 }
 
@@ -324,15 +336,19 @@ export async function createCalendarEntry({ request, env }: ApiContext, user: Us
   if (!isIsoDate(date)) throw httpError('Invalid date.', 400, 'date');
   const type = oneOf(body.type || 'event', ['event', 'holiday', 'exam'], 'type', 'type');
   const id = crypto.randomUUID().slice(0, 8);
-  await env.DB.prepare('INSERT INTO academic_calendar (id, title, date, type, desc) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, title, date, type, text(body.desc, 300)).run();
-  await logAction(env, user, 'CREATE_CALENDAR', `Added ${type}: ${title} on ${date}`, id);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO academic_calendar (id, title, date, type, desc) VALUES (?, ?, ?, ?, ?)')
+      .bind(id, title, date, type, text(body.desc, 300)),
+    auditStatement(env, user, 'CREATE_CALENDAR', `Added ${type}: ${title} on ${date}`, id)
+  ]);
   return json({ ok: true, id }, 201);
 }
 
 export async function deleteCalendarEntry({ env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
   const { id } = params;
-  await env.DB.prepare('DELETE FROM academic_calendar WHERE id = ?').bind(id).run();
-  await logAction(env, user, 'DELETE_CALENDAR', `Deleted calendar entry ${id}`, id);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM academic_calendar WHERE id = ?').bind(id),
+    auditStatement(env, user, 'DELETE_CALENDAR', `Deleted calendar entry ${id}`, id)
+  ]);
   return json({ ok: true });
 }

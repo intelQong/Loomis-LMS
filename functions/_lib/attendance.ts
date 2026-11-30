@@ -1,5 +1,5 @@
 // Daily attendance.
-import { json, httpError, readJson, required, oneOf, text, isIsoDate, logAction } from './http.js';
+import { json, httpError, readJson, required, oneOf, text, isIsoDate, auditStatement } from './http.js';
 import { centerToday, centerWeekday, classDayTokens, daysAgo } from './time.js';
 import { normalizeCourseIds } from './catalog.js';
 import { loadStudentFor } from './students.js';
@@ -111,8 +111,8 @@ export async function save({ request, env }: ApiContext, user: UserRecord): Prom
     `).bind(crypto.randomUUID(), submission.studentId, user.id, submission.date, submission.courseId,
       submission.status, submission.notes, now, now);
   });
+  statements.push(auditStatement(env, user, 'SAVE_ATTENDANCE', `Saved ${records.length} attendance record(s) for ${today}`));
   await env.DB.batch(statements);
-  await logAction(env, user, 'SAVE_ATTENDANCE', `Saved ${records.length} attendance record(s) for ${today}`);
   return json({ ok: true, saved: records.length });
 }
 

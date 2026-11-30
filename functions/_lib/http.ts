@@ -104,12 +104,13 @@ export function randomId(): string {
   return (crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')).slice(0, 32);
 }
 
-export async function logAction(env: AppEnv, actor: UserRecord | null, action: string, details: string, targetId: string | null = null): Promise<void> {
-  try {
-    await env.DB.prepare('INSERT INTO audit_logs (id, user_id, admin_email, action, details, target_id) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), actor ? actor.id : 'system', actor ? actor.email : 'System', action, details, targetId)
-      .run();
-  } catch (e) {
-    console.error('Audit logging failed:', e);
-  }
+export function auditStatement(
+  env: AppEnv,
+  actor: UserRecord | null,
+  action: string,
+  details: string,
+  targetId: string | null = null
+): D1PreparedStatement {
+  return env.DB.prepare('INSERT INTO audit_logs (id, user_id, admin_email, action, details, target_id) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), actor ? actor.id : 'system', actor ? actor.email : 'System', action, details, targetId);
 }

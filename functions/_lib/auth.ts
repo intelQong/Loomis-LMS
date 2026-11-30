@@ -1,5 +1,5 @@
 // Accounts, passwords, sessions and rate limits.
-import { json, httpError, readJson, required, getCookie, clientIp, randomId, logAction } from './http.js';
+import { json, httpError, readJson, required, getCookie, clientIp, randomId, auditStatement } from './http.js';
 import { normalizeCourseIds, totalCourseFee } from './catalog.js';
 import { USER_SELECT, serializeUser } from './users.js';
 import { isJsonObject, isUserRecord, type ApiContext, type AppEnv, type UserRecord } from './model.js';
@@ -216,8 +216,8 @@ export async function forgotPassword({ request, env }: ApiContext): Promise<Resp
   const user: unknown = await env.DB.prepare('SELECT id, email, role, status FROM users WHERE email = ?').bind(email).first();
   if (isJsonObject(user) && typeof user.id === 'string' && typeof user.email === 'string'
     && typeof user.role === 'string' && typeof user.status === 'string') {
-    await logAction(env, null, 'FORGOT_PASSWORD_REQUEST',
-      `Password reset requested for ${user.email} (${user.role}, ${user.status}). Verify identity before resetting.`, user.id);
+    await auditStatement(env, null, 'FORGOT_PASSWORD_REQUEST',
+      `Password reset requested for ${user.email} (${user.role}, ${user.status}). Verify identity before resetting.`, user.id).run();
   }
   return json({ ok: true, message: 'If an account exists for this email, an admin has been notified to help reset the password.' });
 }
@@ -231,14 +231,16 @@ export async function changePassword({ request, env }: ApiContext, user: UserRec
   if (!(await verifyPassword(currentPassword, user))) throw httpError('Current password is incorrect.', 403, 'currentPassword');
   if (currentPassword === newPassword) throw httpError('New password must be different from the current one.', 400, 'newPassword');
 
-  await setPassword(env, user.id, newPassword);
-  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').bind(user.id, getCookie(request, 'loomis_session')).run();
-  await logAction(env, user, 'CHANGE_PASSWORD', `Changed own password for ${user.email}`, user.id);
+  await env.DB.batch([
+    await passwordStatement(env, user.id, newPassword),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').bind(user.id, getCookie(request, 'loomis_session')),
+    auditStatement(env, user, 'CHANGE_PASSWORD', `Changed own password for ${user.email}`, user.id)
+  ]);
   return json({ ok: true });
 }
 
-export async function setPassword(env: AppEnv, userId: string, password: string): Promise<void> {
+export async function passwordStatement(env: AppEnv, userId: string, password: string): Promise<D1PreparedStatement> {
   const { salt, hash } = await createPasswordHash(password);
-  await env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ?')
-    .bind(hash, salt, new Date().toISOString(), userId).run();
+  return env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ?')
+    .bind(hash, salt, new Date().toISOString(), userId);
 }

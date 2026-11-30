@@ -1,6 +1,6 @@
 // Student records: listing, creating, editing, password resets.
-import { json, httpError, readJson, required, oneOf, text, isIsoDate, clientIp, logAction } from './http.js';
-import { normalizeEmail, createPasswordHash, validatePasswordStrength, assertRateLimit, RATE_LIMITS, generateStudentId, setPassword } from './auth.js';
+import { json, httpError, readJson, required, oneOf, text, isIsoDate, clientIp, auditStatement } from './http.js';
+import { normalizeEmail, createPasswordHash, validatePasswordStrength, assertRateLimit, RATE_LIMITS, generateStudentId, passwordStatement } from './auth.js';
 import { normalizeCourseIds, totalCourseFee } from './catalog.js';
 import { USER_SELECT, serializeUser, findUser } from './users.js';
 import { centerToday } from './time.js';
@@ -55,15 +55,16 @@ export async function create({ request, env }: ApiContext, user: UserRecord): Pr
   const assignedFacultyId = user.role === 'faculty' ? user.id : await validFacultyId(env, body.assignedFacultyId);
   const { salt, hash } = await createPasswordHash(password);
   const id = crypto.randomUUID();
-  await env.DB.prepare(`
+  await env.DB.batch([
+    env.DB.prepare(`
     INSERT INTO users (id, first_name, last_name, email, phone, course, courses, student_id, assigned_faculty_id, role, status,
                        password_hash, password_salt, fees_charged, enrolled_date, class_days, class_time)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'student', 'active', ?, ?, ?, ?, ?, ?)
-  `).bind(id, firstName, lastName, email, text(body.phone, 40), courseIds[0], JSON.stringify(courseIds),
-    text(body.studentId, 40) || generateStudentId(), assignedFacultyId, hash, salt, totalCourseFee(courseIds),
-    body.enrolledDate || centerToday(env.CENTER_TZ), text(body.classDays, 80), text(body.classTime, 40)).run();
-
-  await logAction(env, user, 'CREATE_STUDENT', `Created student ${email}`, id);
+    `).bind(id, firstName, lastName, email, text(body.phone, 40), courseIds[0], JSON.stringify(courseIds),
+      text(body.studentId, 40) || generateStudentId(), assignedFacultyId, hash, salt, totalCourseFee(courseIds),
+      body.enrolledDate || centerToday(env.CENTER_TZ), text(body.classDays, 80), text(body.classTime, 40)),
+    auditStatement(env, user, 'CREATE_STUDENT', `Created student ${email}`, id)
+  ]);
   return json({ student: serializeUser(await findUser(env, id)) }, 201);
 }
 
@@ -104,9 +105,6 @@ export async function update({ request, env }: ApiContext, user: UserRecord, par
 
   const columns = Object.keys(set);
   if (columns.length === 0) throw httpError('No changes provided.', 400);
-  await env.DB.prepare(`UPDATE users SET ${columns.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
-    .bind(...columns.map(c => set[c]), new Date().toISOString(), id).run();
-
   const existingFields: Record<string, unknown> = {
     first_name: existing.first_name,
     last_name: existing.last_name,
@@ -124,7 +122,11 @@ export async function update({ request, env }: ApiContext, user: UserRecord, par
   const changes = columns
     .filter(c => String(existingFields[c] ?? '') !== String(set[c]))
     .map(c => `${c}: ${existingFields[c] ?? '—'} → ${set[c]}`);
-  await logAction(env, user, 'UPDATE_STUDENT', `Updated ${existing.email}${changes.length ? `: ${changes.join('; ')}` : ' (no changes)'}`, id);
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE users SET ${columns.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
+      .bind(...columns.map(c => set[c]), new Date().toISOString(), id),
+    auditStatement(env, user, 'UPDATE_STUDENT', `Updated ${existing.email}${changes.length ? `: ${changes.join('; ')}` : ' (no changes)'}`, id)
+  ]);
   return json({ student: serializeUser(await findUser(env, id)) });
 }
 
@@ -135,9 +137,11 @@ export async function resetPassword({ request, env }: ApiContext, user: UserReco
   const newPassword = required(body.newPassword, 'New password', 'newPassword');
   validatePasswordStrength(newPassword, 'newPassword');
   const student = await loadStudentFor(env, user, id);
-  await setPassword(env, student.id, newPassword);
-  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(student.id).run();
-  await logAction(env, user, 'RESET_PASSWORD', `Reset password for ${student.email}`, student.id);
+  await env.DB.batch([
+    await passwordStatement(env, student.id, newPassword),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(student.id),
+    auditStatement(env, user, 'RESET_PASSWORD', `Reset password for ${student.email}`, student.id)
+  ]);
   return json({ ok: true });
 }
 
@@ -170,8 +174,9 @@ export async function approve({ request, env }: ApiContext, user: UserRecord, pa
         .bind(crypto.randomUUID(), student.id, inst.amount, inst.dueDate, ''));
     }
   }
-  await env.DB.batch(statements);
   const planCount = isJsonObject(plan) ? plan.count : undefined;
-  await logAction(env, user, 'APPROVE_STUDENT', `Approved ${student.email} for ${courseIds.join(', ')}${plan ? ` with a ${planCount}-part plan` : ''}`, student.id);
+  statements.push(auditStatement(env, user, 'APPROVE_STUDENT',
+    `Approved ${student.email} for ${courseIds.join(', ')}${plan ? ` with a ${planCount}-part plan` : ''}`, student.id));
+  await env.DB.batch(statements);
   return json({ student: serializeUser(await findUser(env, student.id)) });
 }

@@ -86,7 +86,7 @@ await assert.rejects(
 );
 assert.equal(readRateLimit('malformed-reset')?.reset_at, 'bad', 'malformed reset times remain untouched and fail closed');
 
-const { env, as } = await setup();
+const { env, raw, as } = await setup();
 const admin = await as('boss@t.test', 'admin');
 const originalDb = env.DB;
 const cases: Array<{ endpoint: string; matches: (sql: string) => boolean; row: Record<string, unknown> }> = [
@@ -127,6 +127,55 @@ try {
 } finally {
   console.error = originalConsoleError;
   env.DB = originalDb;
+}
+
+const originalAuditConsoleError = console.error;
+console.error = () => {};
+try {
+  raw.exec(`CREATE TRIGGER reject_audit_insert BEFORE INSERT ON audit_logs
+    BEGIN SELECT RAISE(ABORT, 'audit insert rejected'); END`);
+  const failedAuditResponse = await admin.call('PUT', '/api/settings/maintenance', { enabled: true });
+  const maintenanceValue = raw.prepare("SELECT value FROM site_settings WHERE key = 'maintenance_mode'").get()?.value ?? null;
+  assert.deepEqual(
+    { status: failedAuditResponse.status, body: failedAuditResponse.body, maintenanceValue },
+    { status: 500, body: { error: 'Server error. Please try again.' }, maintenanceValue: null },
+    'an audit failure returns the generic server error and rolls back the setting change'
+  );
+
+  raw.exec('DROP TRIGGER reject_audit_insert');
+  const successfulMaintenanceResponse = await admin.call('PUT', '/api/settings/maintenance', { enabled: true });
+  assert.deepEqual(
+    { status: successfulMaintenanceResponse.status, body: successfulMaintenanceResponse.body },
+    { status: 200, body: { ok: true, enabled: true } },
+    'maintenance updates keep their successful response shape'
+  );
+  const maintenanceAudit = raw.prepare("SELECT action, target_id FROM audit_logs WHERE action = 'MAINTENANCE'").get();
+  assert.equal(maintenanceAudit?.action, 'MAINTENANCE', 'a successful update records its audit action');
+  assert.equal(maintenanceAudit?.target_id, null, 'maintenance audit records preserve the absent target id');
+
+  const auditCountBeforeUnauditedRequests = Number(raw.prepare('SELECT COUNT(*) AS count FROM audit_logs').get()?.count);
+  raw.exec(`CREATE TRIGGER reject_audit_insert BEFORE INSERT ON audit_logs
+    BEGIN SELECT RAISE(ABORT, 'audit insert rejected'); END`);
+  const noAuditResponse = await admin.call('GET', '/api/settings/maintenance');
+  assert.deepEqual(
+    { status: noAuditResponse.status, body: noAuditResponse.body },
+    { status: 200, body: { enabled: true } },
+    'an endpoint without an audit write keeps its successful response'
+  );
+  const failedPasswordRequest = await admin.call('POST', '/api/auth/forgot-password', { email: 'boss@t.test' });
+  assert.deepEqual(
+    { status: failedPasswordRequest.status, body: failedPasswordRequest.body },
+    { status: 500, body: { error: 'Server error. Please try again.' } },
+    'an audit-only password reset request surfaces audit failures'
+  );
+  assert.equal(
+    Number(raw.prepare('SELECT COUNT(*) AS count FROM audit_logs').get()?.count),
+    auditCountBeforeUnauditedRequests,
+    'unaudited reads and failed audit-only requests do not create audit rows'
+  );
+  raw.exec('DROP TRIGGER reject_audit_insert');
+} finally {
+  console.error = originalAuditConsoleError;
 }
 
 console.log('record guards ok');
