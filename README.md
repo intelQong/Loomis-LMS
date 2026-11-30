@@ -212,7 +212,7 @@ npm install
 echo "SUPER_ADMIN_EMAIL=you@example.com" > .dev.vars
 
 npm run d1:migrate:local      # create the local database
-npm run dev                   # http://127.0.0.1:8788
+npm run dev                   # builds browser assets, then serves at http://127.0.0.1:8788
 ```
 
 Sign up with your `SUPER_ADMIN_EMAIL` and sign in — you are promoted to admin automatically. To explore with realistic data instead, start the server with `SUPER_ADMIN_EMAIL=boss@loomis.test` and run `npx tsx scripts/seed-demo.ts http://127.0.0.1:8788` (8 students, 2 teachers, payments, a plan with an overdue installment, attendance, messages; password `password123`). The seed script refuses non-local URLs.
@@ -236,7 +236,7 @@ Sign up with your `SUPER_ADMIN_EMAIL` and sign in — you are promoted to admin 
 ```bash
 npm run d1:create             # once; put the printed database_id in wrangler.toml
 npm run d1:migrate:remote
-npm run deploy                # wrangler pages deploy public
+npm run deploy                # builds browser assets, then deploys public/
 ```
 
 > **If you connected the repo through the Cloudflare dashboard (Git integration), set the build command to `npm ci && npm run build` and the build output directory to `public`.** The build compiles browser TypeScript into JavaScript before Pages publishes the output; do not deploy the repository root, which can publish source files.

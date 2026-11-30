@@ -16,8 +16,8 @@
     "check:js": "for f in $(find functions public -type f -name '*.js'); do node --check \"$f\" || exit 1; done",
     "check:sql": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx scripts/check-sql.ts",
     "check:html": "tsx scripts/check-html.ts",
-    "dev": "wrangler pages dev public",
-    "deploy": "wrangler pages deploy public --project-name loomis-lms",
+    "dev": "npm run build && wrangler pages dev public",
+    "deploy": "npm run build && wrangler pages deploy public --project-name loomis-lms",
     "d1:create": "wrangler d1 create loomis_lms",
     "d1:migrate:local": "wrangler d1 migrations apply loomis_lms --local",
     "d1:migrate:remote": "wrangler d1 migrations apply loomis_lms --remote"
