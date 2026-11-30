@@ -201,7 +201,7 @@ All endpoints are JSON under `/api`. Errors are `{ "error": "message", "field"?:
 
 ## Getting started
 
-Requires Node 22.5+ and a Cloudflare account (free plan is fine). The local checks use Node's `node:sqlite` module.
+Requires Node 22.13+ and a Cloudflare account (free plan is fine). The local checks use Node's `node:sqlite` module.
 
 ```bash
 git clone https://github.com/intelQong/Loomis-LMS.git
