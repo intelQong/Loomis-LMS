@@ -1,24 +1,36 @@
 // Account, site switches, and (super admin) user roles and the audit log.
-import { h } from '../core/dom.js';
-import { api } from '../core/api.js';
+import { h, type DelegatedHandler } from '../core/dom.js';
+import {
+  api,
+  apiData,
+  isAdminUsersResponse,
+  isLogsResponse,
+  isMaintenanceResponse
+} from '../core/api.js';
 import { openDialog, closeDialog, field, submitForm, toast, badge, confirmAction, empty } from '../core/ui.js';
 import { dateTime, fullName } from '../core/format.js';
 import { pageHead } from '../core/shell.js';
-import { state, isAdmin } from './state.js';
+import { currentUser, state, isAdmin } from './state.js';
+import type { SerializedUser, UserRole } from '../../../functions/_lib/model.js';
 
 const reload = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
-let users = [];
+let users: SerializedUser[] = [];
 
-export async function settingsPage() {
+function isUserRole(value: string): value is UserRole {
+  return value === 'student' || value === 'faculty' || value === 'admin';
+}
+
+export async function settingsPage(): Promise<HTMLDivElement> {
+  const user = currentUser();
   const sections = [
     h('section', { class: 'card stack' },
       h('h2', { class: 'card__title' }, 'Your account'),
-      h('dl', { class: 'kv' }, h('dt', 'Name'), h('dd', fullName(state.user)), h('dt', 'Email'), h('dd', state.user.email), h('dt', 'Role'), h('dd', state.user.isSuperAdmin ? 'Super admin' : state.user.role)),
+      h('dl', { class: 'kv' }, h('dt', 'Name'), h('dd', fullName(user)), h('dt', 'Email'), h('dd', user.email), h('dt', 'Role'), h('dd', user.isSuperAdmin ? 'Super admin' : user.role)),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', 'data-action': 'change-password' }, 'Change password')))
   ];
 
   if (isAdmin()) {
-    const { enabled } = await api('settings/maintenance');
+    const { enabled } = await apiData('settings/maintenance', isMaintenanceResponse);
     sections.push(h('section', { class: 'card stack' },
       h('div', { class: 'toggle' },
         h('div', h('h2', { class: 'card__title' }, 'Maintenance mode'),
@@ -30,8 +42,11 @@ export async function settingsPage() {
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', 'data-action': 'clear-cache' }, 'Clear offline copy and reload'))));
   }
 
-  if (state.user.isSuperAdmin) {
-    const [{ users: list }, { logs }] = await Promise.all([api('admin/users'), api('admin/logs?limit=200')]);
+  if (user.isSuperAdmin) {
+    const [{ users: list }, { logs }] = await Promise.all([
+      apiData('admin/users', isAdminUsersResponse),
+      apiData('admin/logs?limit=200', isLogsResponse)
+    ]);
     users = list;
     sections.push(
       h('section', { class: 'card card--flush' },
@@ -60,7 +75,7 @@ export async function settingsPage() {
   return h('div', { class: 'stack stack--lg' }, pageHead('Settings'), sections);
 }
 
-export const settingsActions = {
+export const settingsActions: Record<string, DelegatedHandler> = {
   'toggle-maintenance': async el => {
     const enable = el.dataset.enabled !== 'true';
     if (enable && !await confirmAction('Turn on maintenance mode? Students will not be able to use the portal until you turn it off.', { confirmLabel: 'Turn on', danger: true })) return;
@@ -69,14 +84,16 @@ export const settingsActions = {
     reload();
   },
   'clear-cache': async () => {
-    const regs = (await navigator.serviceWorker?.getRegistrations?.()) || [];
+    const regs = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistrations() : [];
     await Promise.all(regs.map(r => r.unregister()));
-    const keys = (await window.caches?.keys?.()) || [];
+    const keys = await caches.keys();
     await Promise.all(keys.map(k => caches.delete(k)));
     window.location.reload();
   },
   'set-role': async el => {
+    if (!(el instanceof HTMLSelectElement)) return;
     const user = users.find(u => u.id === el.dataset.id);
+    if (!user || !isUserRole(el.value)) return;
     if (!await confirmAction(`Make ${fullName(user)} ${el.value === 'admin' ? 'an admin' : `a ${el.value}`}?`, { confirmLabel: 'Change role' })) {
       el.value = user.role;
       return;
@@ -88,11 +105,12 @@ export const settingsActions = {
       reload();
     } catch (err) {
       el.value = user.role;
-      toast(err.message, 'error');
+      toast(err instanceof Error ? err.message : 'Could not update the role.', 'error');
     }
   },
   'reset-user-password': el => {
     const user = users.find(u => u.id === el.dataset.id);
+    if (!user) return;
     const form = h('form', { class: 'form', novalidate: true },
       h('p', { class: 'muted' }, `New password for ${fullName(user)} (${user.email}). They will be signed out everywhere.`),
       field('New password', h('input', { name: 'newPassword', type: 'text', minlength: 8, required: true, autocomplete: 'new-password' }), 'At least 8 characters.'),

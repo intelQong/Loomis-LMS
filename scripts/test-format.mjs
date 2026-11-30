@@ -1,6 +1,6 @@
 // Display formatting used across the UI (pure functions, no DOM). Run: node scripts/test-format.mjs
 import assert from 'node:assert/strict';
-import { money, date, todayIn, greeting, weekdayIn, addMonths, splitPlan } from '../public/js/core/format.js';
+import { money, date, todayIn, greeting, weekdayIn, addMonths, splitPlan } from '../src/js/core/format.ts';
 
 assert.equal(money(7000), '৳7,000');
 assert.equal(money(0), '৳0');

@@ -1,26 +1,32 @@
 // The front desk: find a student fast, and see what needs doing today.
-import { h, $, render } from '../core/dom.js';
-import { api } from '../core/api.js';
+import { h, $, render, asInput, type Child, type DelegatedHandler } from '../core/dom.js';
+import {
+  apiData,
+  isLogsResponse,
+  isMoneySummaryResponse,
+  isTodayAttendanceResponse
+} from '../core/api.js';
 import { empty, badge } from '../core/ui.js';
 import { money, date, dateTime, greeting, fullName } from '../core/format.js';
 import { courseName, courseNames } from '../core/catalog.js';
 import { icon, setCount } from '../core/shell.js';
-import { state, loadStudents } from './state.js';
+import { currentUser, state, loadStudents } from './state.js';
 import { matches } from './students.js';
 
-function card(title, count, body, link) {
+function card(title: string, count: number | undefined, body: Child, link?: [string, string]): HTMLElement {
   return h('section', { class: 'card' },
     h('div', { class: 'card__head' }, h('h2', title, count !== undefined ? h('span', { class: 'count' }, ` · ${count}`) : null),
       link ? h('a', { href: link[0], class: 'small' }, link[1]) : null),
     body);
 }
 
-export async function deskPage() {
+export async function deskPage(): Promise<HTMLDivElement> {
+  const user = currentUser();
   const [students, summary, today, logs] = await Promise.all([
     loadStudents({ force: true }),
-    api('money/summary'),
-    api('attendance/today'),
-    api('admin/logs?limit=8')
+    apiData('money/summary', isMoneySummaryResponse),
+    apiData('attendance/today', isTodayAttendanceResponse),
+    apiData('admin/logs?limit=8', isLogsResponse)
   ]);
   const pending = students.filter(s => s.status === 'pending');
   const active = students.filter(s => s.status === 'active');
@@ -36,7 +42,7 @@ export async function deskPage() {
 
   return h('div', { class: 'stack stack--lg' },
     h('div', { class: 'page-head' },
-      h('div', h('h1', `${greeting()}, ${state.user.firstName}`), h('p', new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Dhaka' }).format(new Date()))),
+      h('div', h('h1', `${greeting()}, ${user.firstName}`), h('p', new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Dhaka' }).format(new Date()))),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn btn--primary', 'data-action': 'add-student' }, '+ Add student'))),
     search,
     h('div', { class: 'grid grid--stats' },
@@ -65,13 +71,14 @@ export async function deskPage() {
     card('Recent activity', undefined, logs.logs.length
       ? h('ul', { class: 'list' }, logs.logs.map(l => h('li', { class: 'list__item' },
         h('div', { class: 'list__main' }, h('div', { class: 'list__title' }, l.details || l.action), h('div', { class: 'list__meta' }, `${l.admin_email} · ${dateTime(l.created_at)}`)))))
-      : empty('Nothing yet.'), state.user.isSuperAdmin ? ['#settings', 'Audit log'] : null));
+      : empty('Nothing yet.'), user.isSuperAdmin ? ['#settings', 'Audit log'] : undefined));
 }
 
-export const deskActions = {
-  'desk-search': input => {
+export const deskActions: Record<string, DelegatedHandler> = {
+  'desk-search': element => {
     const box = $('#desk-results');
-    const q = input.value.trim();
+    if (!box) return;
+    const q = asInput(element).value.trim();
     if (!q) { box.hidden = true; return; }
     const found = (state.students || []).filter(s => matches(s, q)).slice(0, 8);
     render(box, found.length

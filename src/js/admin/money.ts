@@ -1,14 +1,23 @@
 // Money: record ledger entries, print receipts, edit installment plans, the Money page.
-import { h, render } from '../core/dom.js';
-import { api } from '../core/api.js';
+import { h, render, asForm, type DelegatedHandler } from '../core/dom.js';
+import {
+  api,
+  apiData,
+  isLedgerEntryCreatedResponse,
+  isMoneySummaryResponse,
+  type AllocatedInstallment,
+  type LedgerRecord,
+  type Student
+} from '../core/api.js';
 import { openDialog, closeDialog, field, submitForm, toast, empty, badge } from '../core/ui.js';
 import { money, date, todayIn, fullName, splitPlan } from '../core/format.js';
 import { courseNames } from '../core/catalog.js';
 import { pageHead } from '../core/shell.js';
-import { CENTER } from '/data/center.js';
-import { state, invalidateStudents } from './state.js';
+import { CENTER } from '../../data/center.js';
+import { currentUser, invalidateStudents } from './state.js';
+import type { LedgerEntryCreatedResponse, PaymentKind } from '../../../functions/_lib/model.js';
 
-const KINDS = {
+const KINDS: Record<PaymentKind, { title: string; button: string; sign: number }> = {
   payment: { title: 'Record payment', button: 'Record payment', sign: -1 },
   discount: { title: 'Give discount', button: 'Apply discount', sign: -1 },
   refund: { title: 'Refund', button: 'Record refund', sign: 1 },
@@ -16,9 +25,32 @@ const KINDS = {
 };
 const METHODS = ['Cash', 'bKash', 'Nagad', 'Bank transfer', 'Card'];
 
+interface Receipt {
+  student: Student;
+  amount: number;
+  method: string;
+  note: string;
+  balance: number;
+  id: string;
+}
+
+interface InstallmentDraft {
+  dueDate: string;
+  amount: number;
+}
+
+function formString(values: Record<string, unknown>, key: string): string {
+  const value = values[key];
+  return typeof value === 'string' ? value : '';
+}
+
 // Opens the entry dialog; resolves after a successful save (so callers can refresh).
-export function recordEntry(student, kind = 'payment', { correcting } = {}) {
-  return new Promise(resolve => {
+export function recordEntry(
+  student: Student,
+  kind: PaymentKind = 'payment',
+  { correcting }: { correcting?: LedgerRecord } = {}
+): Promise<LedgerEntryCreatedResponse> {
+  return new Promise<LedgerEntryCreatedResponse>(resolve => {
     const spec = KINDS[kind];
     const amount = h('input', { name: 'amount', type: 'number', inputmode: 'numeric', step: 1, required: true, autofocus: true,
       ...(kind === 'correction' ? {} : { min: 1 }) });
@@ -45,8 +77,14 @@ export function recordEntry(student, kind = 'payment', { correcting } = {}) {
     form.addEventListener('submit', event => {
       event.preventDefault();
       submitForm(form, async values => {
-        const body = { kind, amount: Number(values.amount), method: values.method || '', note: values.note, correctsId: correcting?.id };
-        const result = await api(`students/${student.id}/ledger`, { method: 'POST', body });
+        const body = {
+          kind,
+          amount: Number(values.amount),
+          method: formString(values, 'method'),
+          note: formString(values, 'note'),
+          correctsId: correcting?.id
+        };
+        const result = await apiData(`students/${student.id}/ledger`, isLedgerEntryCreatedResponse, { method: 'POST', body });
         invalidateStudents();
         resolve(result);
         if (kind === 'payment') {
@@ -61,16 +99,25 @@ export function recordEntry(student, kind = 'payment', { correcting } = {}) {
   });
 }
 
-function showReceiptOffer(form, receipt) {
+function showReceiptOffer(form: HTMLFormElement, receipt: Receipt): void {
   render(form,
     h('div', { class: 'success-box' }, `${money(receipt.amount)} received. New balance ${money(receipt.balance)}.`),
     h('div', { class: 'form-actions' },
       h('button', { type: 'button', class: 'btn btn--ghost', 'data-close': '' }, 'Done'),
       h('button', { type: 'button', class: 'btn btn--primary', 'data-print': '' }, 'Print receipt')));
-  form.querySelector('[data-print]').addEventListener('click', () => printReceipt(receipt));
+  const printButton = form.querySelector('[data-print]');
+  if (printButton instanceof HTMLButtonElement) printButton.addEventListener('click', () => printReceipt(receipt));
 }
 
-export function printReceipt({ student, amount, method, note, balance, id, when = new Date().toISOString() }) {
+export function printReceipt({
+  student,
+  amount,
+  method,
+  note,
+  balance,
+  id,
+  when = new Date().toISOString()
+}: Receipt & { when?: string }): void {
   const receipt = h('div', { class: 'receipt' },
     h('div', { class: 'receipt__head' },
       h('div', h('h2', CENTER.name), h('div', CENTER.address), h('div', `${CENTER.phone} · ${CENTER.email}`)),
@@ -82,9 +129,9 @@ export function printReceipt({ student, amount, method, note, balance, id, when 
       h('tr', h('td', 'Method'), h('td', method || '—')),
       note ? h('tr', h('td', 'Note'), h('td', note)) : null,
       h('tr', h('td', 'Balance remaining'), h('td', money(balance))),
-      h('tr', h('td', 'Received by'), h('td', fullName(state.user))))),
+      h('tr', h('td', 'Received by'), h('td', fullName(currentUser()))))),
     h('p', { class: 'receipt__foot' }, 'Thank you. Please keep this receipt for your records.'));
-  document.body.append(receipt);
+  document.body.appendChild(receipt);
   document.body.classList.add('printing');
   const done = () => { receipt.remove(); document.body.classList.remove('printing'); };
   window.addEventListener('afterprint', done, { once: true });
@@ -94,20 +141,29 @@ export function printReceipt({ student, amount, method, note, balance, id, when 
 
 // ---------------------------------------------------------------- plan editor
 
-export function editPlan(student, current) {
-  return new Promise(resolve => {
+export function editPlan(student: Student, current: AllocatedInstallment[]): Promise<void> {
+  return new Promise<void>(resolve => {
     const rows = h('div', { class: 'stack stack--sm' });
     const total = h('strong', '');
-    const addRow = (inst = {}) => {
+    const addRow = (inst: Partial<InstallmentDraft> = {}): void => {
+      const removeButton = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remove installment' }, '×');
       const row = h('div', { class: 'plan-row' },
         h('input', { type: 'date', 'aria-label': 'Due date', value: inst.dueDate || '', required: true }),
         h('input', { type: 'number', 'aria-label': 'Amount', min: 1, step: 1, inputmode: 'numeric', value: inst.amount || '', required: true }),
-        h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remove installment' }, '×'));
-      row.lastChild.addEventListener('click', () => { row.remove(); sum(); });
+        removeButton);
+      removeButton.addEventListener('click', () => { row.remove(); sum(); });
       row.addEventListener('input', sum);
-      rows.append(row);
+      rows.appendChild(row);
     };
-    const values = () => [...rows.children].map(r => ({ dueDate: r.children[0].value, amount: Number(r.children[1].value) }));
+    const values = (): InstallmentDraft[] => [...rows.children].map(element => {
+      if (!(element instanceof HTMLElement)) throw new Error('Invalid installment row.');
+      const dateInput = element.querySelector('input[type="date"]');
+      const amountInput = element.querySelector('input[type="number"]');
+      if (!(dateInput instanceof HTMLInputElement) || !(amountInput instanceof HTMLInputElement)) {
+        throw new Error('An installment field is missing.');
+      }
+      return { dueDate: dateInput.value, amount: Number(amountInput.value) };
+    });
     function sum() {
       const s = values().reduce((a, i) => a + (i.amount || 0), 0);
       total.textContent = `${money(s)} of ${money(student.feesCharged)} fee`;
@@ -136,7 +192,8 @@ export function editPlan(student, current) {
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn btn--ghost', 'data-close': '' }, 'Cancel'),
         h('button', { class: 'btn btn--primary' }, 'Save plan')));
-    form.querySelector('[data-add]').addEventListener('click', () => { addRow(); sum(); });
+    const addButton = form.querySelector('[data-add]');
+    if (addButton instanceof HTMLButtonElement) addButton.addEventListener('click', () => { addRow(); sum(); });
     form.addEventListener('submit', event => {
       event.preventDefault();
       submitForm(form, async () => {
@@ -153,12 +210,12 @@ export function editPlan(student, current) {
 
 // ---------------------------------------------------------------- Money page
 
-export async function moneyPage(arg) {
+export async function moneyPage(arg = ''): Promise<HTMLDivElement> {
   const [fromArg, toArg] = arg ? arg.split('..') : [];
   const today = todayIn();
   const from = fromArg || `${today.slice(0, 7)}-01`;
   const to = toArg || today;
-  const s = await api(`money/summary?from=${from}&to=${to}`);
+  const s = await apiData(`money/summary?from=${from}&to=${to}`, isMoneySummaryResponse);
 
   const range = h('form', { class: 'row', 'data-action': 'money-range' },
     field('From', h('input', { type: 'date', name: 'from', value: from })),
@@ -188,9 +245,14 @@ export async function moneyPage(arg) {
         : empty('Nobody owes anything. 🎉')));
 }
 
-export const moneyActions = {
-  'money-range': form => {
-    const { from, to } = Object.fromEntries(new FormData(form));
+export const moneyActions: Record<string, DelegatedHandler> = {
+  'money-range': element => {
+    const form = asForm(element);
+    const formData = new FormData(form);
+    const fromValue = formData.get('from');
+    const toValue = formData.get('to');
+    const from = typeof fromValue === 'string' ? fromValue : '';
+    const to = typeof toValue === 'string' ? toValue : '';
     window.location.hash = `money/${from}..${to}`;
   }
 };

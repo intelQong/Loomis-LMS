@@ -1,9 +1,10 @@
 // Staff app (admins and faculty): boot, navigation, and the page-level actions.
 import { delegate } from '../core/dom.js';
-import { api, getMe } from '../core/api.js';
+import { apiData, getMe, isMaintenanceResponse, isStudentResponse } from '../core/api.js';
 import { mountShell, startRouter, siteBanner, shellActions } from '../core/shell.js';
 import { registerServiceWorker } from '../core/pwa.js';
 import { state } from './state.js';
+import type { SerializedUser } from '../../../functions/_lib/model.js';
 import { deskPage, deskActions } from './desk.js';
 import { studentsPage, studentActions, studentDialog } from './students.js';
 import { profilePage, profileActions } from './profile.js';
@@ -17,7 +18,7 @@ if (!user) window.location.replace('/');
 else if (user.role === 'student') window.location.replace('/student-dashboard.html');
 else boot(user);
 
-function boot(me) {
+function boot(me: SerializedUser): void {
   state.user = me;
   const admin = me.role === 'admin';
   const nav = admin
@@ -36,21 +37,26 @@ function boot(me) {
     settings: settingsPage,
     ...(admin ? { desk: deskPage, money: moneyPage } : {})
   };
-  const navOf = route => ({ student: 'students', roster: 'attendance' }[route] || route);
+  const navRoute: Readonly<Record<string, string>> = { student: 'students', roster: 'attendance' };
+  const navOf = (route: string): string => navRoute[route] || route;
   startRouter(view, routes, { fallback: admin ? 'desk' : 'attendance', navOf });
 
   const reload = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
   delegate(document.body, {
     ...shellActions, ...deskActions, ...studentActions, ...profileActions, ...moneyActions,
     ...attendanceActions, ...commsActions, ...settingsActions,
-    'add-student': () => studentDialog().then(saved => { window.location.hash = `student/${saved.id}`; }),
+    'add-student': () => studentDialog().then(saved => {
+      if (saved) window.location.hash = `student/${saved.id}`;
+    }),
     pay: async el => {
-      const { student } = await api(`students/${el.dataset.id}`);
+      const { student } = await apiData(`students/${el.dataset.id}`, isStudentResponse);
       await recordEntry(student, 'payment');
       reload();
     }
   });
 
-  api('settings/maintenance').then(m => siteBanner(m.enabled ? 'Maintenance mode is on — students cannot use the portal.' : '')).catch(() => {});
+  apiData('settings/maintenance', isMaintenanceResponse)
+    .then(m => siteBanner(m.enabled ? 'Maintenance mode is on — students cannot use the portal.' : ''))
+    .catch(() => {});
   registerServiceWorker();
 }

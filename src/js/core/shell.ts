@@ -1,9 +1,19 @@
 // App shell shared by the staff and student apps: sidebar (bottom tab bar on phones),
 // hash router, icons, and the account dialogs.
-import { h, $, $$, render } from './dom.js';
+import { h, $, $$, render, type Child } from './dom.js';
 import { api, logout } from './api.js';
 import { openDialog, field, submitForm, closeDialog, toast } from './ui.js';
 import { fullName } from './format.js';
+import type { SerializedUser } from '../../../functions/_lib/model.js';
+
+interface NavItem {
+  id: string;
+  label: string;
+  icon: string;
+}
+
+type Route = (argument: string, isCurrent: () => boolean) => HTMLElement | Promise<HTMLElement>;
+type Routes = Readonly<Record<string, Route>>;
 
 const ICONS = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
@@ -20,13 +30,17 @@ const ICONS = {
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9'
 };
 
-export function icon(name) {
+function isIconName(name: string): name is keyof typeof ICONS {
+  return Object.prototype.hasOwnProperty.call(ICONS, name);
+}
+
+export function icon(name: string): SVGSVGElement {
   return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
-    h('path', { d: ICONS[name] || ICONS.more }));
+    h('path', { d: isIconName(name) ? ICONS[name] : ICONS.more }));
 }
 
 // Builds the page frame and returns the element views render into.
-export function mountShell({ user, subtitle, nav }) {
+export function mountShell({ user, subtitle, nav }: { user: SerializedUser; subtitle: string; nav: NavItem[] }): HTMLElement {
   const navEl = h('nav', { class: 'nav', 'aria-label': 'Main' },
     nav.map(item => h('a', { class: 'nav__item', href: `#${item.id}`, dataset: { nav: item.id } },
       icon(item.icon), h('span', item.label), h('b', { class: 'nav__count', hidden: true, dataset: { count: item.id } }))));
@@ -50,25 +64,29 @@ export function mountShell({ user, subtitle, nav }) {
   return view;
 }
 
-export function setCount(navId, n) {
+export function setCount(navId: string, n: number): void {
   const el = $(`[data-count="${navId}"]`);
   if (!el) return;
   el.hidden = !n;
   el.textContent = n > 99 ? '99+' : String(n || '');
 }
 
-export function siteBanner(text) {
+export function siteBanner(text: string): void {
   const el = $('#site-banner');
   if (el) render(el, text ? h('div', { class: 'site-banner' }, text) : null);
 }
 
 // Hash router: '#student/abc' → routes.student(view, 'abc'). `navOf` maps a route to the
 // nav item it belongs under. Renders are numbered so a slow page can't overwrite a newer one.
-export function startRouter(view, routes, { fallback, navOf = name => name } = {}) {
+export function startRouter(
+  view: HTMLElement,
+  routes: Routes,
+  { fallback, navOf = name => name }: { fallback: string; navOf?: (route: string) => string }
+): { reload: () => Promise<void> } {
   let current = 0;
-  async function go() {
+  async function go(): Promise<void> {
     const [name, ...rest] = decodeURIComponent(window.location.hash.slice(1)).split('/');
-    const route = routes[name] ? name : fallback;
+    const route = Object.prototype.hasOwnProperty.call(routes, name) ? name : fallback;
     const ticket = ++current;
     $$('.nav__item').forEach(a => {
       if (a.dataset.nav === navOf(route)) a.setAttribute('aria-current', 'page');
@@ -81,7 +99,8 @@ export function startRouter(view, routes, { fallback, navOf = name => name } = {
       if (ticket === current) render(view, content);
     } catch (err) {
       console.error(err);
-      if (ticket === current) render(view, h('div', { class: 'banner banner--danger' }, err.message || 'Could not load this page.'));
+      const message = err instanceof Error && err.message ? err.message : 'Could not load this page.';
+      if (ticket === current) render(view, h('div', { class: 'banner banner--danger' }, message));
     }
   }
   window.addEventListener('hashchange', go);
@@ -89,13 +108,13 @@ export function startRouter(view, routes, { fallback, navOf = name => name } = {
   return { reload: go };
 }
 
-export function pageHead(title, subtitle, ...actions) {
+export function pageHead(title: string, subtitle?: string, ...actions: Child[]): HTMLDivElement {
   return h('div', { class: 'page-head' },
     h('div', h('h1', title), subtitle ? h('p', subtitle) : null),
     actions.length ? h('div', { class: 'row' }, actions) : null);
 }
 
-export function changePasswordDialog() {
+export function changePasswordDialog(): void {
   const form = h('form', { class: 'form', novalidate: true },
     field('Current password', h('input', { name: 'currentPassword', type: 'password', autocomplete: 'current-password', required: true })),
     field('New password', h('input', { name: 'newPassword', type: 'password', autocomplete: 'new-password', minlength: 8, required: true }), 'At least 8 characters.'),

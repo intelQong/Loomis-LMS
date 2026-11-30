@@ -1,6 +1,15 @@
 // One page for everything about a student: details, balance, ledger, plan, attendance.
-import { h, $ } from '../core/dom.js';
-import { api } from '../core/api.js';
+import { h, $, type DelegatedHandler } from '../core/dom.js';
+import {
+  api,
+  apiData,
+  isAllocatedInstallmentsResponse,
+  isAttendanceResponse,
+  isLedgerResponse,
+  isStudentResponse,
+  type AllocatedInstallment,
+  type Student
+} from '../core/api.js';
 import { badge, empty, STATUS_TONE, confirmAction, toast, openDialog, field, submitForm, closeDialog } from '../core/ui.js';
 import { money, date, fullName } from '../core/format.js';
 import { courseName, courseNames } from '../core/catalog.js';
@@ -10,10 +19,33 @@ import { studentDialog, reviewDialog } from './students.js';
 import { composeDialog } from './comms.js';
 
 const KIND_LABEL = { payment: 'Payment', discount: 'Discount', refund: 'Refund', correction: 'Correction' };
-let current = null; // { student, ledger, plan, attendance, tab }
+type ProfileTab = 'ledger' | 'plan' | 'attendance';
+interface ProfileData {
+  student: Student;
+  ledger: Awaited<ReturnType<typeof loadLedger>>;
+  plan: AllocatedInstallment[];
+  attendance: Awaited<ReturnType<typeof loadAttendance>>;
+  tab: ProfileTab;
+}
+
+async function loadLedger(id: string) {
+  return apiData(`students/${id}/ledger`, isLedgerResponse);
+}
+
+async function loadAttendance(id: string) {
+  return apiData(`students/${id}/attendance`, isAttendanceResponse);
+}
+
+let current: ProfileData | null = null;
+
+function currentProfile(): ProfileData {
+  if (!current) throw new Error('Student profile is not loaded.');
+  return current;
+}
 
 function ledgerView() {
-  const { entries } = current.ledger;
+  const { student, ledger } = currentProfile();
+  const { entries } = ledger;
   if (!entries.length) return empty('No payments recorded yet.');
   const rows = [...entries].reverse().map(e => h('tr',
     h('td', h('div', { class: 'strong' }, KIND_LABEL[e.kind]), h('div', { class: 'faint small' }, [e.method, e.note].filter(Boolean).join(' · '))),
@@ -28,14 +60,14 @@ function ledgerView() {
   return h('div', { class: 'table-wrap' }, h('table', { class: 'table table--stack' },
     h('thead', h('tr', h('th', 'Entry'), h('th', 'Date'), h('th', { class: 'right' }, 'Amount'), h('th', { class: 'right' }, 'Balance after'), h('th', 'Recorded by'), h('th'))),
     h('tbody', rows,
-      h('tr', h('td', h('div', { class: 'strong' }, 'Course fees'), h('div', { class: 'faint small' }, courseNames(current.student.courses))),
-        h('td', { 'data-label': 'Date' }, date(current.student.enrolledDate)),
-        h('td', { 'data-label': 'Amount', class: 'right money' }, money(current.ledger.feesCharged)),
-        h('td', { 'data-label': 'Balance', class: 'right money' }, money(current.ledger.feesCharged)), h('td'), h('td')))));
+    h('tr', h('td', h('div', { class: 'strong' }, 'Course fees'), h('div', { class: 'faint small' }, courseNames(student.courses))),
+      h('td', { 'data-label': 'Date' }, date(student.enrolledDate)),
+      h('td', { 'data-label': 'Amount', class: 'right money' }, money(ledger.feesCharged)),
+      h('td', { 'data-label': 'Balance', class: 'right money' }, money(ledger.feesCharged)), h('td'), h('td')))));
 }
 
 function planView() {
-  const plan = current.plan;
+  const { plan } = currentProfile();
   return h('div', { class: 'stack' },
     plan.length
       ? h('div', { class: 'table-wrap' }, h('table', { class: 'table table--stack' },
@@ -50,7 +82,7 @@ function planView() {
 }
 
 function attendanceView() {
-  const records = current.attendance;
+  const records = currentProfile().attendance.attendance;
   if (!records.length) return empty('No attendance recorded yet.');
   const counted = records.slice(0, 30);
   const present = counted.filter(r => r.status === 'present' || r.status === 'late').length;
@@ -61,21 +93,37 @@ function attendanceView() {
       h('div', { class: 'list__end' }, badge(r.status, STATUS_TONE[r.status]))))));
 }
 
-const TABS = { ledger: ['Ledger', ledgerView], plan: ['Payment plan', planView], attendance: ['Attendance', attendanceView] };
+const TABS: Readonly<Record<ProfileTab, { label: string; view: () => HTMLElement }>> = {
+  ledger: { label: 'Ledger', view: ledgerView },
+  plan: { label: 'Payment plan', view: planView },
+  attendance: { label: 'Attendance', view: attendanceView }
+};
 
 function tabsView() {
+  const profile = currentProfile();
   return h('div', { class: 'card', id: 'profile-tabs' },
-    h('div', { class: 'tabs', role: 'tablist' }, Object.entries(TABS).map(([key, [label]]) =>
-      h('button', { type: 'button', class: 'tab', role: 'tab', 'aria-selected': String(current.tab === key), 'data-action': 'profile-tab', 'data-tab': key }, label))),
-    TABS[current.tab][1]());
+    h('div', { class: 'tabs', role: 'tablist' }, Object.entries(TABS).map(([key, { label }]) =>
+      h('button', { type: 'button', class: 'tab', role: 'tab', 'aria-selected': String(profile.tab === key), 'data-action': 'profile-tab', 'data-tab': key }, label))),
+    TABS[profile.tab].view());
 }
 
-export async function profilePage(id) {
+export async function profilePage(id: string): Promise<HTMLDivElement> {
   const [studentRes, ledger, planRes, attRes] = await Promise.all([
-    api(`students/${id}`), api(`students/${id}/ledger`), api(`installments?userId=${id}`), api(`students/${id}/attendance`), loadStaff()
+    apiData(`students/${id}`, isStudentResponse),
+    loadLedger(id),
+    apiData(`installments?userId=${id}`, isAllocatedInstallmentsResponse),
+    loadAttendance(id),
+    loadStaff()
   ]);
   const s = studentRes.student;
-  current = { student: s, ledger, plan: planRes.installments, attendance: attRes.attendance, tab: current?.student?.id === id ? current.tab : 'ledger' };
+  const previous = current;
+  current = {
+    student: s,
+    ledger,
+    plan: planRes.installments,
+    attendance: attRes,
+    tab: previous?.student.id === id ? previous.tab : 'ledger'
+  };
   const due = s.balance > 0;
 
   const actions = [
@@ -113,35 +161,55 @@ export async function profilePage(id) {
 
 const reload = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
 
-export const profileActions = {
+export const profileActions: Record<string, DelegatedHandler> = {
   'profile-tab': el => {
-    current.tab = el.dataset.tab;
-    $('#profile-tabs').replaceWith(tabsView());
+    const profile = currentProfile();
+    const selected = el.dataset.tab;
+    if (selected !== 'ledger' && selected !== 'plan' && selected !== 'attendance') return;
+    profile.tab = selected;
+    const tabs = $('#profile-tabs');
+    if (tabs) tabs.replaceWith(tabsView());
   },
-  'ledger-entry': el => recordEntry(current.student, el.dataset.kind).then(reload),
+  'ledger-entry': el => {
+    const profile = currentProfile();
+    const kind = el.dataset.kind;
+    if (kind !== 'payment' && kind !== 'discount' && kind !== 'refund' && kind !== 'correction') return;
+    return recordEntry(profile.student, kind).then(reload);
+  },
   'correct-entry': el => {
-    const entry = current.ledger.entries.find(e => e.id === el.dataset.entry);
-    return recordEntry(current.student, 'correction', { correcting: entry }).then(reload);
+    const profile = currentProfile();
+    const entry = profile.ledger.entries.find(e => e.id === el.dataset.entry);
+    if (!entry) return;
+    return recordEntry(profile.student, 'correction', { correcting: entry }).then(reload);
   },
-  'edit-plan': () => editPlan(current.student, current.plan).then(reload),
-  'edit-student': () => studentDialog(current.student).then(reload),
-  'message-student': () => composeDialog({ targetType: 'individual', student: current.student }),
+  'edit-plan': () => {
+    const profile = currentProfile();
+    return editPlan(profile.student, profile.plan).then(reload);
+  },
+  'edit-student': () => studentDialog(currentProfile().student).then(reload),
+  'message-student': () => composeDialog({ targetType: 'individual', student: currentProfile().student }),
   review: async el => {
-    const student = current?.student?.id === el.dataset.id ? current.student : (await api(`students/${el.dataset.id}`)).student;
+    const profile = current;
+    const student = profile && profile.student.id === el.dataset.id
+      ? profile.student
+      : (await apiData(`students/${el.dataset.id}`, isStudentResponse)).student;
     return reviewDialog(student).then(reload);
   },
   'set-status': async el => {
+    const profile = currentProfile();
     const status = el.dataset.status;
+    if (status !== 'suspended' && status !== 'active') return;
     const verb = status === 'suspended' ? 'Suspend' : 'Reactivate';
-    if (!await confirmAction(`${verb} ${fullName(current.student)}?${status === 'suspended' ? ' They will be signed out and unable to sign in.' : ''}`, { confirmLabel: verb, danger: status === 'suspended' })) return;
-    await api(`students/${current.student.id}`, { method: 'PATCH', body: { status } });
+    if (!await confirmAction(`${verb} ${fullName(profile.student)}?${status === 'suspended' ? ' They will be signed out and unable to sign in.' : ''}`, { confirmLabel: verb, danger: status === 'suspended' })) return;
+    await api(`students/${profile.student.id}`, { method: 'PATCH', body: { status } });
     invalidateStudents();
-    toast(`${fullName(current.student)} ${status === 'suspended' ? 'suspended' : 'reactivated'}.`, 'success');
+    toast(`${fullName(profile.student)} ${status === 'suspended' ? 'suspended' : 'reactivated'}.`, 'success');
     reload();
   },
   'reset-password': () => {
+    const profile = currentProfile();
     const form = h('form', { class: 'form', novalidate: true },
-      h('p', { class: 'muted' }, `Set a new password for ${fullName(current.student)}. They will be signed out everywhere. Only do this after confirming who is asking.`),
+      h('p', { class: 'muted' }, `Set a new password for ${fullName(profile.student)}. They will be signed out everywhere. Only do this after confirming who is asking.`),
       field('New password', h('input', { name: 'newPassword', type: 'text', minlength: 8, required: true, autocomplete: 'new-password' }), 'At least 8 characters.'),
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn btn--ghost', 'data-close': '' }, 'Cancel'),
@@ -149,7 +217,7 @@ export const profileActions = {
     form.addEventListener('submit', event => {
       event.preventDefault();
       submitForm(form, async values => {
-        await api(`students/${current.student.id}/reset-password`, { method: 'POST', body: values });
+        await api(`students/${profile.student.id}/reset-password`, { method: 'POST', body: values });
         closeDialog(form);
         toast('Password reset.', 'success');
       });

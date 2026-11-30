@@ -9,7 +9,10 @@ const LEGACY = new Set([]);
 
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
   e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
-const files = walk('public').filter(f => /\.(html|js)$/.test(f) && !LEGACY.has(f));
+const files = [
+  ...walk('src').filter(f => /\.ts$/.test(f)),
+  ...walk('public').filter(f => /\.(html|js)$/.test(f))
+].filter(f => !LEGACY.has(f));
 
 const rules = [
   [/\.innerHTML\s*=(?!\s*''\s*;)/, 'assigns innerHTML'],
@@ -26,5 +29,7 @@ for (const file of files) {
   });
 }
 assert.deepEqual(problems, [], `\n${problems.join('\n')}`);
-assert.ok(files.some(f => f.endsWith('core/dom.js')), 'core/dom.js exists and is linted');
-console.log(`frontend lint ok (${files.length} files, ${LEGACY.size} legacy pending)`);
+assert.ok(files.includes('src/js/core/dom.ts'), 'src/js/core/dom.ts exists and is linted');
+assert.ok(files.includes('public/js/core/dom.js'), 'generated core/dom.js exists and is linted');
+assert.ok(files.includes('public/index.html'), 'deployed HTML is included in frontend lint');
+console.log(`frontend lint ok (${files.length} source and generated files, ${LEGACY.size} legacy pending)`);

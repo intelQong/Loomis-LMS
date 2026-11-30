@@ -1,29 +1,42 @@
 // Messages to students, announcement banners, the academic calendar and service links.
-import { h } from '../core/dom.js';
-import { api } from '../core/api.js';
+import { h, asForm, type DelegatedHandler } from '../core/dom.js';
+import {
+  api,
+  apiData,
+  isAnnouncementsResponse,
+  isCalendarResponse,
+  isNotificationsResponse,
+  isServicesResponse,
+  isStaffResponse,
+  type Announcement,
+  type Notification,
+  type Student
+} from '../core/api.js';
 import { openDialog, closeDialog, field, submitForm, toast, empty, badge, confirmAction, readImage } from '../core/ui.js';
 import { date, dateTime, fullName } from '../core/format.js';
 import { courseName, courseOptions } from '../core/catalog.js';
 import { pageHead } from '../core/shell.js';
 import { isAdmin, loadStudents } from './state.js';
 
-let tab = 'messages';
+type TabKey = 'messages' | 'announcements' | 'calendar' | 'services';
+type TabEntry = readonly [string, () => Promise<HTMLElement>];
+let tab: TabKey = 'messages';
 const reload = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
 
-function imageInput(name = 'imageUrl', value = '') {
+function imageInput(name = 'imageUrl', value = ''): HTMLDivElement {
   const hidden = h('input', { type: 'hidden', name, value });
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', 'aria-label': 'Upload image' });
   const url = h('input', { type: 'url', placeholder: 'or paste an https:// image link', value: value.startsWith('data:') ? '' : value, 'aria-label': 'Image link' });
   const preview = h('img', { class: 'notice__img', alt: '', hidden: !value, src: value });
   file.addEventListener('change', async () => {
     try {
-      hidden.value = await readImage(file.files[0]);
+      hidden.value = await readImage(file.files?.[0]);
       preview.src = hidden.value;
       preview.hidden = !hidden.value;
       url.value = '';
     } catch (err) {
       file.value = '';
-      toast(err.message, 'error');
+      toast(err instanceof Error ? err.message : 'Could not read the image.', 'error');
     }
   });
   url.addEventListener('input', () => { hidden.value = url.value.trim(); preview.hidden = true; });
@@ -32,7 +45,9 @@ function imageInput(name = 'imageUrl', value = '') {
 
 // ---------------------------------------------------------------- compose
 
-export async function composeDialog({ targetType, student } = {}) {
+export async function composeDialog(
+  { targetType, student }: { targetType?: Notification['targetType']; student?: Student } = {}
+): Promise<void> {
   const students = student ? [student] : await loadStudents();
   const audience = h('select', { name: 'targetType', value: targetType || (isAdmin() ? 'all' : 'assigned') },
     isAdmin() ? h('option', { value: 'all' }, 'All students') : null,
@@ -47,15 +62,18 @@ export async function composeDialog({ targetType, student } = {}) {
     course.hidden = audience.value !== 'course';
     staffPick.hidden = !(audience.value === 'assigned' && isAdmin());
     one.hidden = audience.value !== 'individual';
-    [course, staffPick, one].forEach(f => f.querySelectorAll('select').forEach(sel => { sel.disabled = f.hidden; }));
+    [course, staffPick, one].forEach(f => f.querySelectorAll('select').forEach(sel => { sel.disabled = Boolean(f.hidden); }));
   };
   audience.addEventListener('change', sync);
 
   // Faculty names for the "faculty's students" picker.
   if (isAdmin()) {
-    const { staff } = await api('staff');
-    staffPick.querySelector('select').replaceChildren(...staff.filter(s => s.role === 'faculty').map(s => h('option', { value: s.id }, fullName(s))));
-    if (!staff.some(s => s.role === 'faculty')) audience.querySelector('[value="assigned"]').remove();
+    const { staff } = await apiData('staff', isStaffResponse);
+    const staffSelect = staffPick.querySelector('select');
+    if (staffSelect instanceof HTMLSelectElement) {
+      staffSelect.replaceChildren(...staff.filter(s => s.role === 'faculty').map(s => h('option', { value: s.id }, fullName(s))));
+    }
+    if (!staff.some(s => s.role === 'faculty')) audience.querySelector('[value="assigned"]')?.remove();
   }
 
   const form = h('form', { class: 'form', novalidate: true },
@@ -81,15 +99,15 @@ export async function composeDialog({ targetType, student } = {}) {
 
 // ---------------------------------------------------------------- page
 
-const AUDIENCE = n => ({
+const AUDIENCE = (n: Notification): string => ({
   all: 'All students',
   course: `Course: ${courseName(n.targetCourseId)}`,
   assigned: 'Faculty’s students',
   individual: 'One student'
 }[n.targetType] || n.targetType);
 
-async function messagesTab() {
-  const { notifications } = await api('notifications');
+async function messagesTab(): Promise<HTMLElement> {
+  const { notifications } = await apiData('notifications', isNotificationsResponse);
   return notifications.length
     ? h('div', notifications.map(n => h('div', { class: 'notice' },
       n.imageUrl ? h('img', { class: 'notice__img', src: n.imageUrl, alt: '' }) : null,
@@ -108,8 +126,8 @@ const GRADIENTS = {
   Forest: 'linear-gradient(135deg, #047857 0%, #064e3b 100%)'
 };
 
-function announcementDialog(ad) {
-  const a = ad || {};
+function announcementDialog(ad?: Announcement): void {
+  const a: Partial<Announcement> = ad || {};
   const form = h('form', { class: 'form', novalidate: true },
     field('Title', h('input', { name: 'title', required: true, maxlength: 120, value: a.title || '' })),
     field('Text', h('textarea', { name: 'body', maxlength: 1000, rows: 3 }, a.body || '')),
@@ -135,9 +153,9 @@ function announcementDialog(ad) {
   openDialog({ title: ad ? 'Edit announcement' : 'New announcement', body: form, wide: true });
 }
 
-let announcements = [];
-async function announcementsTab() {
-  ({ announcements } = await api('announcements'));
+let announcements: Announcement[] = [];
+async function announcementsTab(): Promise<HTMLElement> {
+  ({ announcements } = await apiData('announcements', isAnnouncementsResponse));
   return h('div', { class: 'stack' },
     h('div', { class: 'row row--end' }, h('button', { type: 'button', class: 'btn btn--primary', 'data-action': 'new-announcement' }, '+ New announcement')),
     announcements.length
@@ -148,8 +166,8 @@ async function announcementsTab() {
       : empty('No announcements. Students see these as banners on their home page.'));
 }
 
-async function calendarTab() {
-  const { calendar } = await api('calendar');
+async function calendarTab(): Promise<HTMLElement> {
+  const { calendar } = await apiData('calendar', isCalendarResponse);
   const form = h('form', { class: 'form-grid', 'data-action': 'add-calendar', novalidate: true },
     field('Title', h('input', { name: 'title', required: true, maxlength: 120 })),
     field('Date', h('input', { name: 'date', type: 'date', required: true })),
@@ -160,13 +178,13 @@ async function calendarTab() {
     calendar.length
       ? h('ul', { class: 'list' }, calendar.map(c => h('li', { class: 'list__item' },
         h('div', { class: 'list__main' }, h('div', { class: 'list__title' }, `${date(c.date)} · ${c.title}`), h('div', { class: 'list__meta' }, c.desc || '')),
-        badge(c.type, c.type === 'holiday' ? 'warning' : c.type === 'exam' ? 'danger' : 'primary'),
+        badge(c.type || '', c.type === 'holiday' ? 'warning' : c.type === 'exam' ? 'danger' : 'primary'),
         h('button', { type: 'button', class: 'btn btn--sm btn--ghost', 'data-action': 'delete-calendar', 'data-id': c.id }, 'Delete'))))
       : empty('Nothing on the calendar.'));
 }
 
-async function servicesTab() {
-  const { services } = await api('services');
+async function servicesTab(): Promise<HTMLElement> {
+  const { services } = await apiData('services', isServicesResponse);
   const form = h('form', { class: 'form-grid', 'data-action': 'add-service', novalidate: true },
     field('Name', h('input', { name: 'name', required: true, maxlength: 80 })),
     field('Link', h('input', { name: 'url', type: 'url', required: true, placeholder: 'https://' })),
@@ -180,28 +198,39 @@ async function servicesTab() {
       : empty('No links yet. Students see these under Services.'));
 }
 
-const TABS = { messages: ['Messages', messagesTab], announcements: ['Announcements', announcementsTab], calendar: ['Calendar', calendarTab], services: ['Services', servicesTab] };
+const TABS: Record<TabKey, TabEntry> = {
+  messages: ['Messages', messagesTab],
+  announcements: ['Announcements', announcementsTab],
+  calendar: ['Calendar', calendarTab],
+  services: ['Services', servicesTab]
+};
 
-export async function commsPage() {
-  const tabs = isAdmin() ? TABS : { messages: TABS.messages };
-  if (!tabs[tab]) tab = 'messages';
+export async function commsPage(): Promise<HTMLDivElement> {
+  const tabs: ReadonlyArray<readonly [TabKey, TabEntry]> = isAdmin()
+    ? [
+      ['messages', TABS.messages], ['announcements', TABS.announcements],
+      ['calendar', TABS.calendar], ['services', TABS.services]
+    ]
+    : [['messages', TABS.messages]];
+  if (!tabs.some(([key]) => key === tab)) tab = 'messages';
+  const selectedTab = tabs.find(([key]) => key === tab)?.[1] || TABS.messages;
   return h('div', { class: 'stack stack--lg' },
     pageHead(isAdmin() ? 'Communication' : 'Messages', isAdmin() ? 'Messages, banners, the calendar and student links.' : 'Messages you have sent to your students.',
       h('button', { type: 'button', class: 'btn btn--primary', 'data-action': 'compose' }, 'New message')),
     h('div', { class: 'card' },
-      Object.keys(tabs).length > 1 ? h('div', { class: 'tabs', role: 'tablist' }, Object.entries(tabs).map(([key, [label]]) =>
+      tabs.length > 1 ? h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([key, [label]]) =>
         h('button', { type: 'button', class: 'tab', role: 'tab', 'aria-selected': String(tab === key), 'data-action': 'comms-tab', 'data-tab': key }, label))) : null,
-      await tabs[tab][1]()));
+      await selectedTab[1]()));
 }
 
-async function removeThing(path, what) {
+async function removeThing(path: string, what: string): Promise<void> {
   if (!await confirmAction(`Delete this ${what}?`, { confirmLabel: 'Delete', danger: true })) return;
   await api(path, { method: 'DELETE' });
   toast(`${what[0].toUpperCase()}${what.slice(1)} deleted.`);
   reload();
 }
 
-async function addFromForm(form, path, message) {
+async function addFromForm(form: HTMLFormElement, path: string, message: string): Promise<unknown> {
   return submitForm(form, async values => {
     await api(path, { method: 'POST', body: values });
     toast(message, 'success');
@@ -209,15 +238,21 @@ async function addFromForm(form, path, message) {
   });
 }
 
-export const commsActions = {
+export const commsActions: Record<string, DelegatedHandler> = {
   compose: () => composeDialog(),
-  'comms-tab': el => { tab = el.dataset.tab; reload(); },
+  'comms-tab': el => {
+    const selected = el.dataset.tab;
+    if (selected === 'messages' || selected === 'announcements' || selected === 'calendar' || selected === 'services') {
+      tab = selected;
+      reload();
+    }
+  },
   'delete-message': el => removeThing(`notifications/${el.dataset.id}`, 'message'),
   'new-announcement': () => announcementDialog(),
   'edit-announcement': el => announcementDialog(announcements.find(a => a.id === el.dataset.id)),
   'delete-announcement': el => removeThing(`announcements/${el.dataset.id}`, 'announcement'),
-  'add-calendar': form => addFromForm(form, 'calendar', 'Added to the calendar.'),
+  'add-calendar': element => addFromForm(asForm(element), 'calendar', 'Added to the calendar.'),
   'delete-calendar': el => removeThing(`calendar/${el.dataset.id}`, 'calendar entry'),
-  'add-service': form => addFromForm(form, 'services', 'Link added.'),
+  'add-service': element => addFromForm(asForm(element), 'services', 'Link added.'),
   'delete-service': el => removeThing(`services/${el.dataset.id}`, 'link')
 };
