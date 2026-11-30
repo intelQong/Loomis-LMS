@@ -43,6 +43,20 @@ type AnnouncementDbRecord = Record<string, unknown> & {
   title: string;
   created_at: string;
 };
+type ServiceRow = {
+  id: string;
+  name: string;
+  desc: string | null;
+  url: string;
+  icon: string | null;
+};
+type CalendarRow = {
+  id: string;
+  title: string;
+  date: string;
+  type: string | null;
+  desc: string | null;
+};
 
 function stringColumn(value: unknown): string {
   return typeof value === 'string' ? value : '';
@@ -63,6 +77,27 @@ function isNotificationRecord(value: unknown): value is NotificationDbRecord {
 function isAnnouncementRecord(value: unknown): value is AnnouncementDbRecord {
   return isJsonObject(value) && typeof value.id === 'string'
     && typeof value.title === 'string' && typeof value.created_at === 'string';
+}
+
+function isServiceRow(value: unknown): value is ServiceRow {
+  return isJsonObject(value) && typeof value.id === 'string' && typeof value.name === 'string'
+    && (value.desc === null || typeof value.desc === 'string')
+    && typeof value.url === 'string'
+    && (value.icon === null || typeof value.icon === 'string');
+}
+
+function isCalendarRow(value: unknown): value is CalendarRow {
+  return isJsonObject(value) && typeof value.id === 'string' && typeof value.title === 'string'
+    && typeof value.date === 'string'
+    && (value.type === null || typeof value.type === 'string')
+    && (value.desc === null || typeof value.desc === 'string');
+}
+
+function requireRows<T>(rows: unknown[], isRow: (value: unknown) => value is T, label: string): T[] {
+  return rows.map(row => {
+    if (!isRow(row)) throw new TypeError(`Invalid ${label} record from database.`);
+    return row;
+  });
 }
 
 // https URLs or inline data:image URLs only; anything else (javascript:, http:) is refused.
@@ -252,7 +287,7 @@ export async function deleteAnnouncement({ env }: ApiContext, user: UserRecord, 
 
 export async function listServices({ env }: ApiContext): Promise<Response> {
   const { results } = await env.DB.prepare('SELECT id, name, desc, url, icon FROM other_services WHERE active = 1 ORDER BY created_at DESC').all();
-  return json({ services: results });
+  return json({ services: requireRows(results, isServiceRow, 'service') });
 }
 
 export async function createService({ request, env }: ApiContext, user: UserRecord): Promise<Response> {
@@ -279,7 +314,7 @@ export async function deleteService({ env }: ApiContext, user: UserRecord, param
 
 export async function listCalendar({ env }: ApiContext): Promise<Response> {
   const { results } = await env.DB.prepare('SELECT id, title, date, type, desc FROM academic_calendar ORDER BY date ASC').all();
-  return json({ calendar: results });
+  return json({ calendar: requireRows(results, isCalendarRow, 'calendar') });
 }
 
 export async function createCalendarEntry({ request, env }: ApiContext, user: UserRecord): Promise<Response> {

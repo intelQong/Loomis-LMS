@@ -55,12 +55,22 @@ export async function requireUser({ request, env }: ApiContext): Promise<UserRec
 export async function assertRateLimit(env: AppEnv, key: string, limit: RateLimit): Promise<void> {
   const now = Date.now();
   const row: unknown = await env.DB.prepare('SELECT count, reset_at FROM rate_limits WHERE key = ?').bind(key).first();
-  const rateRow = isJsonObject(row)
-    && (typeof row.count === 'number' || typeof row.count === 'string')
-    && (typeof row.reset_at === 'number' || typeof row.reset_at === 'string')
-    ? { count: Number(row.count), resetAt: Number(row.reset_at) }
-    : null;
-  if (!rateRow || rateRow.resetAt <= now) {
+  if (row === null) {
+    await env.DB.prepare('INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = 1, reset_at = excluded.reset_at')
+      .bind(key, now + limit.windowSeconds * 1000)
+      .run();
+    return;
+  }
+
+  const rateRow = isJsonObject(row) ? {
+    count: finiteNumber(row.count),
+    resetAt: finiteNumber(row.reset_at)
+  } : null;
+  if (!rateRow || rateRow.count === null || !Number.isSafeInteger(rateRow.count) || rateRow.count < 0
+    || rateRow.resetAt === null || !Number.isSafeInteger(rateRow.resetAt)) {
+    throw httpError('Too many attempts. Please wait and try again.', 429);
+  }
+  if (rateRow.resetAt <= now) {
     await env.DB.prepare('INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = 1, reset_at = excluded.reset_at')
       .bind(key, now + limit.windowSeconds * 1000)
       .run();
@@ -68,6 +78,13 @@ export async function assertRateLimit(env: AppEnv, key: string, limit: RateLimit
   }
   if (rateRow.count >= limit.max) throw httpError('Too many attempts. Please wait and try again.', 429);
   await env.DB.prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?').bind(key).run();
+}
+
+function finiteNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string' || value.trim() === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export async function createPasswordHash(password: string): Promise<{ salt: string; hash: string }> {

@@ -18,6 +18,7 @@ export const ATTENDANCE_STATUSES = ['present', 'absent', 'late', 'excused'] as c
 
 type StudentAssignment = { id: string; assigned_faculty_id: string | null };
 type ClassStudent = { id: string; course: string | null; courses: string | null; class_days: string | null; class_time: string | null };
+type AttendanceAlertRow = { student_id: string; first_name: string; last_name: string; absences: number; last_absent: string | null };
 
 function isStudentAssignment(value: unknown): value is StudentAssignment {
   return isJsonObject(value) && typeof value.id === 'string'
@@ -30,6 +31,13 @@ function isClassStudent(value: unknown): value is ClassStudent {
     && (value.courses === null || typeof value.courses === 'string')
     && (value.class_days === null || typeof value.class_days === 'string')
     && (value.class_time === null || typeof value.class_time === 'string');
+}
+
+function isAttendanceAlertRow(value: unknown): value is AttendanceAlertRow {
+  return isJsonObject(value) && typeof value.student_id === 'string'
+    && typeof value.first_name === 'string' && typeof value.last_name === 'string'
+    && typeof value.absences === 'number' && Number.isSafeInteger(value.absences) && value.absences >= 0
+    && (value.last_absent === null || typeof value.last_absent === 'string');
 }
 
 export async function list({ env }: ApiContext, user: UserRecord, params: Record<string, string>, url: URL): Promise<Response> {
@@ -145,7 +153,11 @@ export async function alerts({ env }: ApiContext, user: UserRecord): Promise<Res
     WHERE attendance_records.status = 'absent' AND attendance_records.date > ? AND users.status = 'active' ${scope}
     GROUP BY users.id HAVING COUNT(*) >= 3 ORDER BY absences DESC`)
     .bind(daysAgo(date, 14), ...(user.role === 'faculty' ? [user.id] : [])).all();
-  return json({ alerts: results.map(r => ({ studentId: r.student_id, name: `${r.first_name} ${r.last_name}`, absences: r.absences, lastAbsent: r.last_absent })) });
+  const rows = results.map(row => {
+    if (!isAttendanceAlertRow(row)) throw new TypeError('Invalid attendance alert record from database.');
+    return row;
+  });
+  return json({ alerts: rows.map(r => ({ studentId: r.student_id, name: `${r.first_name} ${r.last_name}`, absences: r.absences, lastAbsent: r.last_absent })) });
 }
 
 export async function forStudent({ env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {

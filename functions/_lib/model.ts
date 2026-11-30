@@ -129,19 +129,19 @@ export function isUserRecord(value: unknown): value is UserRecord {
     && typeof value.first_name === 'string'
     && typeof value.last_name === 'string'
     && typeof value.email === 'string'
-    && isOptionalString(value.phone)
-    && isOptionalString(value.course)
-    && isOptionalString(value.courses)
-    && isOptionalString(value.student_id)
-    && isOptionalString(value.assigned_faculty_id)
+    && isNullableString(value.phone)
+    && isNullableString(value.course)
+    && isNullableString(value.courses)
+    && isNullableString(value.student_id)
+    && isNullableString(value.assigned_faculty_id)
     && (value.role === 'student' || value.role === 'faculty' || value.role === 'admin')
     && (value.status === 'pending' || value.status === 'active' || value.status === 'suspended')
-    && isOptionalString(value.password_hash)
-    && isOptionalString(value.password_salt)
-    && (value.fees_charged === undefined || value.fees_charged === null || typeof value.fees_charged === 'number')
-    && isOptionalString(value.enrolled_date)
-    && isOptionalString(value.class_days)
-    && isOptionalString(value.class_time)
+    && isNullableString(value.password_hash)
+    && isNullableString(value.password_salt)
+    && (value.fees_charged === null || typeof value.fees_charged === 'number')
+    && isNullableString(value.enrolled_date)
+    && isNullableString(value.class_days)
+    && isNullableString(value.class_time)
     && typeof value.created_at === 'string'
     && (value.updated_at === undefined || typeof value.updated_at === 'string')
     && (value.ledger_paid === undefined || typeof value.ledger_paid === 'number')
@@ -159,6 +159,6 @@ export function isAttendanceResponseRecord(value: unknown): value is AttendanceR
     && (value.notes === undefined || value.notes === null || typeof value.notes === 'string');
 }
 
-function isOptionalString(value: unknown): value is string | null | undefined {
-  return value === undefined || value === null || typeof value === 'string';
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
 }
