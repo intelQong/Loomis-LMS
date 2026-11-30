@@ -239,7 +239,7 @@ npm run d1:migrate:remote
 npm run deploy                # wrangler pages deploy public
 ```
 
-> **If you connected the repo through the Cloudflare dashboard (Git integration), set the build output directory to `public`.** Older versions deployed the repository root, which publishes source files.
+> **If you connected the repo through the Cloudflare dashboard (Git integration), set the build command to `npm ci && npm run build` and the build output directory to `public`.** The build compiles browser TypeScript into JavaScript before Pages publishes the output; do not deploy the repository root, which can publish source files.
 
 ### Upgrading an existing installation
 1. Back up: `npx wrangler d1 export loomis_lms --remote --output backup-$(date +%F).sql`
