@@ -5,7 +5,7 @@
 <h1 align="center">Loomis LMS</h1>
 
 <p align="center">
-  <strong>A self-hosted learning management system for English language teaching centers —<br>fees, attendance, onboarding and notices, on Cloudflare Pages + D1 with zero runtime dependencies.</strong>
+  <strong>A self-hosted learning management system for English language teaching and test-preparation centers, built with TypeScript, Cloudflare Pages, and D1.</strong>
 </p>
 
 <p align="center">
@@ -17,19 +17,17 @@
 
 <p align="center">
   <a href="#screenshots">Screenshots</a> •
-  <a href="#what-it-does">Features</a> •
+  <a href="#functional-scope">Functional scope</a> •
   <a href="#architecture">Architecture</a> •
   <a href="#data-model">Data model</a> •
-  <a href="#api">API</a> •
-  <a href="#security-model">Security</a> •
-  <a href="#getting-started">Getting started</a> •
+  <a href="#http-api">HTTP API</a> •
+  <a href="#security-controls">Security controls</a> •
+  <a href="#local-development">Local development</a> •
   <a href="#deployment">Deployment</a> •
-  <a href="#testing">Testing</a>
+  <a href="#validation">Validation</a>
 </p>
 
----
-
-Loomis LMS runs the daily operations of an ELT / test-prep center (IELTS, PTE, spoken and business English): the front desk takes payments and approves signups, teachers mark attendance from their phones, and students see their schedule, balance and notices. It ships with an 11-course ELT catalog and is built around one rule: **the money is always right** — every taka is an append-only ledger entry with an author and a timestamp.
+Loomis LMS manages enrollment, student records, course schedules, attendance, fee collection, and communications for English language teaching centers. It runs on Cloudflare Pages, Pages Functions, and D1. Browser and Node.js source files use TypeScript; the build compiles browser modules to JavaScript in `public/`. The project has no production npm dependencies.
 
 ## Screenshots
 
@@ -45,99 +43,101 @@ Loomis LMS runs the daily operations of an ELT / test-prep center (IELTS, PTE, s
 |---|---|---|
 | <img src="docs/screenshots/faculty-today.png" width="250" alt="Faculty today view"> | <img src="docs/screenshots/faculty-roster.png" width="250" alt="Attendance roster"> | <img src="docs/screenshots/student-home.png" width="250" alt="Student home"> |
 
-## What it does
+## Functional scope
 
-### Front desk (admin, desktop)
-- **Desk** — one search box for any student (name, ID, phone, email), plus today's to-dos: signups waiting for approval, fees overdue or due within 7 days, which of today's classes are marked, and a recent-activity feed.
-- **One-step onboarding** — *Review* a signup to confirm courses, assign a teacher, set class days/time (pre-filled from the course) and split the fee into monthly installments, in a single atomic request.
-- **Student profile** — everything on one page: balance, ledger with running balance and who recorded each entry, payment plan with derived status, attendance history, edit / message / reset password / suspend.
-- **Money** — record payments (cash, bKash, Nagad, bank, card) with a *before → after* balance preview and a **printable receipt**; discounts, refunds and corrections; collections for any date range; outstanding balances sorted by urgency.
-- **Communication** — messages to all students, everyone in a course, one teacher's students or one student (optional image); announcement banners with YouTube/Vimeo video; academic calendar; service links.
-- **Settings** — maintenance mode (students see a notice, staff keep working); super-admin role management and a full audit log.
+### Administration
 
-### Teachers (faculty, phone-first)
-- **Today** — the classes meeting today (from students' schedules, in the center's timezone); tap a class, everyone starts *present*, tap who is absent/late, save. About ten seconds per class.
-- Absence alerts for students missing 3+ classes in two weeks.
-- Their own students only: profiles, attendance, messages.
+- Search student records by name, ID, phone number, or email. Review pending registrations, overdue fees, upcoming installments, attendance status, and recent activity.
+- Approve registrations, assign faculty, set course schedules, and create monthly installments in one server-side operation.
+- Manage student profiles, payment plans, attendance history, messages, password resets, and account status.
+- Record payments through cash, bKash, Nagad, bank transfer, or card. Review balance changes before submission and print receipts.
+- Record discounts, refunds, and corrections. Review collection summaries and outstanding balances by date range and urgency.
+- Send messages to all students, course cohorts, faculty assignments, or individual students. Manage announcements, calendar events, and service links.
+- Configure maintenance mode, manage super-admin roles, and review the audit log.
 
-### Students (phone-first)
-- Home: next class, balance and next installment, attendance this month, new notices, announcement slideshow.
-- Payment history and plan, notices, attendance, course details, calendar, services, contact card, four colour themes, installable as a PWA.
+### Faculty
+
+- View classes scheduled for the current date in the configured center timezone.
+- Record attendance for assigned students and review alerts for students with repeated absences.
+- Access only assigned students' profiles, attendance, and communications.
+
+### Students
+
+- View the next scheduled class, current balance, upcoming installments, attendance, and notices.
+- Access payment history, course details, calendar events, service links, and center contact information.
+- Install the responsive student application as a Progressive Web App (PWA).
 
 ## Architecture
 
-```
-Browser (static ES modules compiled from TypeScript) Cloudflare Pages Function         D1 (SQLite)
-┌────────────────────────────────────┐   fetch   ┌──────────────────────────────┐    ┌──────────────┐
-│ public/index.html  → js/pages/login │ ───────▶ │ functions/api/[[path]].ts     │ ─▶ │ users        │
-│ admin-dashboard    → js/admin/*     │  /api/*   │   same-origin check           │    │ sessions     │
-│ student-dashboard  → js/student/*   │ ◀─────── │   match route (routes.ts)     │    │ payments ◀── ledger
-│ js/core: dom · api · ui · shell     │   JSON    │   enforce role, then handler  │    │ installments │
-│ src/data/courses.ts (shared source) │           │ functions/_lib/* modules      │    │ attendance…  │
-└────────────────────────────────────┘           └──────────────────────────────┘    └──────────────┘
+The application separates browser source, static assets, Pages Functions, and database schema. The build emits browser JavaScript to `public/`; Wrangler compiles TypeScript Pages Functions from `functions/`.
+
+```mermaid
+flowchart LR
+  Browser["Browser"]
+  Static["Cloudflare Pages<br/>public/"]
+  Functions["Pages Functions<br/>functions/**/*.ts"]
+  Database[("Cloudflare D1")]
+  Source["TypeScript source<br/>src/"]
+  Source -->|"npm run build"| Static
+  Browser -->|"HTML, CSS, generated ES modules"| Static
+  Browser -->|"/api/* JSON requests"| Functions
+  Functions --> Database
 ```
 
-- **Only `public/` is served.** Function source, migrations, scripts and local secrets (`.dev.vars`) are never published.
-- **Routing and permissions live in one table** — [`functions/_lib/routes.ts`](functions/_lib/routes.ts). Each entry is `[method, pattern, handler, roles]`; the dispatcher rejects the request before the handler runs if the caller's role isn't listed. Handlers additionally enforce row ownership (a teacher can only touch their own students; a student only themselves). A unit test fails if any route lacks a role declaration.
-- **Schema is owned by migrations.** No table is created or altered at request time.
-- **One course catalog** — [`src/data/courses.ts`](src/data/courses.ts) is imported by both the browser and the API, so fees can't disagree.
-- **No HTML strings in the UI.** Every element is built with `h()` ([`src/js/core/dom.ts`](src/js/core/dom.ts), compiled to `public/js/core/dom.js`), which inserts text as text nodes, filters URL attributes, and refuses `on*`/`style`/`innerHTML`. Clicks route through `data-action` delegation. A lint test fails the build on `innerHTML`, inline handlers, inline styles or inline scripts anywhere under `public/`.
-- **Center time.** "Today" is computed in `CENTER_TZ` (default `Asia/Dhaka`) on both client and server, so attendance marked after midnight local time lands on the right date.
+- **Browser source:** `src/js/`, `src/data/`, and `src/sw.ts` compile to ES modules and data files under `public/`. The build removes stale generated browser assets before copying current output.
+- **Pages Functions:** `functions/api/[[path]].ts` dispatches requests to handlers in `functions/_lib/`. The dispatcher matches routes and checks roles; handlers validate input and enforce record ownership.
+- **Shared catalog:** `src/data/courses.ts` is imported by browser and server code to keep course fees and metadata consistent.
+- **Database schema:** SQL files in `migrations/` define D1 schema changes. Request handlers do not create or alter tables.
+- **DOM rendering:** `src/js/core/dom.ts` builds elements without HTML strings, filters URL attributes, and rejects `on*`, `style`, and `innerHTML` attributes. Delegated actions use `data-action`.
+- **Center timezone:** Client and server derive attendance dates from `CENTER_TZ`, which defaults to `Asia/Dhaka`.
 
 ### Repository layout
 
-```
-public/                      ← the only thing deployed; browser JavaScript is generated from src/
-  index.html                 sign in / sign up
-  admin-dashboard.html       staff app shell (admins + faculty)
-  student-dashboard.html     student app shell
-  js/core/                   dom, api, ui, format, catalog, shell, pwa
-  js/admin/                  desk, students, profile, money, attendance, comms, settings, state, main
-  js/student/main.js         student app
-  js/pages/login.js
-  data/courses.js            course catalog (fees live here)
-  data/center.js             center name, address, phone, WhatsApp (contact page + receipts)
-  styles/app.css             one token-based stylesheet
-  _headers  _redirects  sw.js  manifest.json
-functions/
-  api/[[path]].ts            dispatcher
-  _lib/                      routes, http, auth, users, students, money, attendance, comms, settings, admin, catalog, time
-src/
-  data/                      shared course catalog and center details
-  js/                        browser app and service worker source
-migrations/                  0001 … 0014 (D1, applied in order)
-scripts/                     tests, e2e runner, demo seed, route printer
-docs/                        screenshots, design spec and implementation plan
-```
+| Path | Purpose |
+|---|---|
+| `public/` | Pages output: HTML, CSS, static assets, generated JavaScript, and web app metadata. |
+| `src/js/` | TypeScript browser modules. |
+| `src/data/` | Shared course catalog and center configuration. |
+| `src/sw.ts` | TypeScript service-worker source, compiled to `public/sw.js`. |
+| `functions/` | TypeScript Pages Functions and API handlers. |
+| `migrations/` | Ordered SQL migrations applied to D1. |
+| `scripts/` | TypeScript tests, E2E runner, seed utility, and maintenance commands. |
+| `docs/` | Screenshots, setup documentation, specifications, and migration records. |
 
 ## Data model
 
-| Table | Purpose |
+| Table | Data and constraints |
 |---|---|
-| `users` | Students and staff. `role` ∈ student / faculty / admin, `status` ∈ pending / active / suspended, `courses` (JSON array), `assigned_faculty_id`, schedule (`class_days`, `class_time`), `fees_charged`. |
-| `sessions` | Opaque session IDs → user, 1-day expiry (HTTP-only cookie). |
-| `payments` | **The fee ledger.** `kind` ∈ payment / discount / refund / correction, `amount`, `method`, `note`, `recorded_by`, `corrects_id`, `date`. Rows are never updated or deleted. |
-| `installments` | The payment plan (due date + amount). Paid / due / overdue is derived, not stored. |
-| `attendance_records` | One row per student × date × course, upserted. |
-| `notifications` | Messages; `target_type` ∈ all / course / assigned / individual. |
-| `announcements`, `academic_calendar`, `other_services` | Banners, calendar, student links. |
-| `audit_logs` | Who did what, when (every write by staff). |
-| `rate_limits`, `site_settings` | Login/signup throttling; maintenance flag. |
+| `users` | Student and staff accounts, roles, status, course assignments, faculty ownership, schedules, and `fees_charged`. |
+| `sessions` | Opaque session identifiers linked to users, with one-day expiration. |
+| `payments` | Append-only fee ledger. Rows record payment, discount, refund, or correction amounts and include actor, date, method, and correction references. |
+| `installments` | Scheduled due dates and amounts. Paid, due, and overdue states are derived from ledger credits. |
+| `attendance_records` | Attendance status keyed by student, date, and course. |
+| `notifications` | Messages targeted to all users, a course, assigned students, or an individual. |
+| `announcements`, `academic_calendar`, `other_services` | Student-facing announcements, events, and service links. |
+| `audit_logs` | Actor and operation details for staff writes. |
+| `rate_limits`, `site_settings` | Authentication throttling and maintenance-mode configuration. |
 
-### Ledger rules
+### Ledger invariants
+
+The application computes balances from append-only ledger entries:
+
 ```
 credited = Σ payment + Σ discount + Σ correction − Σ refund
 balance  = users.fees_charged − credited
 ```
-- `fees_charged` is set from the catalog when a student is created or approved, and recalculated only when their course list changes.
-- Payments and discounts can't exceed the balance; refunds can't exceed what was paid; a correction needs a reason and may be negative (adds back to the balance). Mistakes are fixed by adding a correction, so history is never rewritten.
-- A correction made from a ledger row ("Correct…") points at that row (`corrects_id`) and adjusts what it corrects: a corrected payment or refund changes *paid* and *collected*, a corrected discount changes *discount*. A correction with no target is a fee adjustment.
-- Installment plans cover the whole course fee. Credited money is applied to installments in due-date order; fully covered ⇒ *paid*, otherwise *overdue* if past due, else *due*.
-- Migration `0014` turned the old totals into ledger rows of the matching kind — the legacy discount as a `discount` row, paid amounts missing from `payments` as a `payment` (or `refund` if the total had been lowered) — so every balance, paid and discount figure was identical before and after (covered by `scripts/test-migration.ts`).
+- `fees_charged` is set from the course catalog during creation or approval. It is recalculated only when a student's course list changes.
+- Payments and discounts cannot exceed the current balance. Refunds cannot exceed the amount paid. Corrections require a reason and can be negative.
+- Ledger entries are never updated or deleted. Corrections reference the affected entry through `corrects_id`; untargeted corrections adjust the fee.
+- Installment status is derived by applying ledger credits in due-date order. Fully covered installments are paid; uncovered installments are due or overdue based on their due date.
+- Migration `0014` converts legacy totals into ledger entries while preserving balances. `scripts/test-migration.ts` verifies the conversion.
 
-## API
+## HTTP API
 
-All endpoints are JSON under `/api`. Errors are `{ "error": "message", "field"?: "inputName" }` with a meaningful status (400 validation, 401 not signed in, 403 not allowed, 404, 409 conflict, 429 rate limited). This table is generated from [`routes.ts`](functions/_lib/routes.ts) by `npx tsx scripts/print-routes.ts`.
+The API uses JSON requests and responses under `/api`. Errors use the shape
+`{ "error": "message", "field"?: "inputName" }`. Status codes distinguish
+validation, authentication, authorization, missing records, conflicts, and
+rate limits. Routes are defined in [`functions/_lib/routes.ts`](functions/_lib/routes.ts) and printed by `npx tsx scripts/print-routes.ts`.
 
 | Method | Path | Who may call it |
 |---|---|---|
@@ -183,89 +183,109 @@ All endpoints are JSON under `/api`. Errors are `{ "error": "message", "field"?:
 | `GET` | `/api/admin/users` | Super admin |
 | `PATCH` | `/api/admin/users/:id` | Super admin |
 
-"Any signed-in user" routes still scope rows: students only ever see their own ledger, plan, attendance and messages; faculty only their assigned students.
+"Any signed-in user" routes still enforce row ownership. Students can access only their own ledger, plan, attendance, and messages. Faculty can access only assigned students.
 
-## Security model
+## Security controls
 
 | Layer | What it does |
 |---|---|
-| Passwords | PBKDF2-SHA-256, 100,000 iterations, per-user salt, constant-time compare; legacy SHA-256 hashes upgraded on next login. |
-| Sessions | Random session IDs (122 bits from `crypto.randomUUID`) in an `HttpOnly; SameSite=Lax; Secure` cookie, 1-day expiry checked against the current time; password changes sign out other sessions. |
-| Super admin | `SUPER_ADMIN_EMAIL` is auto-promoted on login and fails closed when unset. Signing up with that address is refused once any admin exists. **Register it right after your first deploy.** |
-| Authorization | Role gate in the dispatcher + row ownership checks in handlers. |
-| CSRF | State-changing requests must be same-origin (`Sec-Fetch-Site` / `Origin`). |
-| Rate limits | Login, signup, forgot-password, password changes and admin resets are throttled per IP (and account). |
-| XSS | No HTML strings in the UI (`h()` + lint test); server validates URLs (https or `data:image` only, YouTube/Vimeo embeds only, preset gradients only); CSP `script-src 'self'`, no inline scripts or styles, frames limited to YouTube (privacy mode) and Vimeo. |
-| Exposure | Only `public/` is deployed; unexpected errors return a generic message (no SQL text). |
-| Audit | Staff changes to students, money, attendance, messages and settings are logged with the actor and a readable description. |
+| Password storage | PBKDF2-SHA-256 with 100,000 iterations and a per-user salt. Legacy SHA-256 hashes upgrade on the next successful login. |
+| Session management | Random session IDs are stored in `HttpOnly; SameSite=Lax; Secure` cookies. Sessions expire after one day; password changes revoke other sessions. |
+| Privileged account | `SUPER_ADMIN_EMAIL` controls automatic super-admin promotion. The application fails closed when it is unset and prevents signup with that address after an admin exists. |
+| Authorization | The dispatcher enforces route roles. Handlers enforce row ownership for faculty and students. |
+| Cross-site request forgery | State-changing requests must pass same-origin checks using `Sec-Fetch-Site` and `Origin`. |
+| Rate limiting | Authentication and password-management operations are throttled by IP address and account. |
+| Cross-site scripting | The UI builds elements through `h()`. Server validation restricts URLs, image data, video embeds, and gradients. Content Security Policy (CSP) blocks inline scripts and styles. |
+| Information exposure | Pages deploys `public/` only. Unexpected errors return generic responses without SQL details. |
+| Audit logging | Staff changes to students, payments, attendance, communications, and settings record the actor and operation. |
 
-## Getting started
+## Local development
 
-Requires Node 22.13+ and a Cloudflare account (free plan is fine). The local checks use Node's `node:sqlite` module.
+Use Node.js 22.13 or newer. Local test scripts use the built-in `node:sqlite` module. A Cloudflare account is required to create remote resources or deploy.
 
 ```bash
 git clone https://github.com/intelQong/Loomis-LMS.git
 cd Loomis-LMS
-npm install
+npm ci
 
-# local secrets: the super admin address
-echo "SUPER_ADMIN_EMAIL=you@example.com" > .dev.vars
+# Set the local super-admin email in .dev.vars.
+printf 'SUPER_ADMIN_EMAIL=admin@example.test\n' > .dev.vars
 
-npm run d1:migrate:local      # create the local database
-npm run dev                   # builds browser assets, then serves at http://127.0.0.1:8788
+npm run d1:migrate:local
+npm run dev
 ```
 
-Sign up with your `SUPER_ADMIN_EMAIL` and sign in — you are promoted to admin automatically. To explore with realistic data instead, start the server with `SUPER_ADMIN_EMAIL=boss@loomis.test` and run `npx tsx scripts/seed-demo.ts http://127.0.0.1:8788` (8 students, 2 teachers, payments, a plan with an overdue installment, attendance, messages; password `password123`). The seed script refuses non-local URLs.
+`npm run dev` builds browser assets before starting Pages on `http://127.0.0.1:8788`. Sign up with the configured super-admin email to create the initial administrator.
+
+To load sample data, set `SUPER_ADMIN_EMAIL=admin@example.test` in `.dev.vars` and run `npx tsx scripts/seed-demo.ts http://127.0.0.1:8788`. The seed script accepts local URLs only. Its sample accounts use the password `password123`.
 
 ### Configuration
 
-| Setting | Where | Notes |
+| Setting | Configuration location | Description |
 |---|---|---|
-| `SUPER_ADMIN_EMAIL` | `.dev.vars` locally; Pages → Settings → Variables in production | Required for any admin to exist. |
-| `CENTER_TZ` | same | IANA timezone for "today" (default `Asia/Dhaka`). |
-| `DB` binding | `wrangler.toml` / Pages → Settings → Functions → D1 bindings | D1 database `loomis_lms`. |
-| Courses & fees | `public/data/courses.js` | Name, category, duration, fee, features, default schedule. |
-| Center details | `public/data/center.js` | Shown on the contact page, maintenance page and receipts. |
-| Brand colours | `:root` tokens in `public/styles/app.css` | `--c-primary` and friends. |
+| `SUPER_ADMIN_EMAIL` | `.dev.vars`; Pages project variables | Email address eligible for super-admin promotion. |
+| `CENTER_TZ` | `.dev.vars`; Pages project variables | IANA timezone used for attendance dates. Defaults to `Asia/Dhaka`. |
+| `DB` | `wrangler.toml`; Pages D1 binding | D1 database binding for `loomis_lms`. |
+| Course catalog | `src/data/courses.ts` | Course name, category, duration, fee, features, and default schedule. |
+| Center profile | `src/data/center.ts` | Center contact details used by the application. |
+| Theme tokens | `public/styles/app.css` | CSS custom properties for application colors. |
 
 ## Deployment
 
-**GitHub Actions (no local machine needed)** — add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as repository secrets, run *Cloudflare D1 Setup* (create database, then apply migrations), then *Deploy Cloudflare Pages*. Full walkthrough: [SETUP-GUIDE.md](SETUP-GUIDE.md).
+The repository includes GitHub Actions workflows for D1 provisioning and Pages deployment. Configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as repository secrets before running them.
 
-**CLI**
+1. Run the [Cloudflare D1 Setup workflow](.github/workflows/cloudflare-d1-setup.yml) with `create_database=true` once, then apply migrations.
+2. Set the Pages D1 binding to `DB` and bind it to `loomis_lms`. Configure `SUPER_ADMIN_EMAIL` and, if needed, `CENTER_TZ` in the Pages project environment.
+3. Run the [Deploy Cloudflare Pages workflow](.github/workflows/deploy-cloudflare-pages.yml), or push to `main` or `master` to trigger deployment.
+
+The deployment workflow installs dependencies, builds browser assets, runs checks, and deploys `public/` to the `loomis-lms` Pages project.
+
+For a local CLI deployment, create the database once, place its ID in `wrangler.toml`, apply migrations, then deploy:
+
 ```bash
-npm run d1:create             # once; put the printed database_id in wrangler.toml
+npm run d1:create
 npm run d1:migrate:remote
-npm run deploy                # builds browser assets, then deploys public/
+npm run deploy
 ```
 
-> **If you connected the repo through the Cloudflare dashboard (Git integration), set the build command to `npm ci && npm run build` and the build output directory to `public`.** The build compiles browser TypeScript into JavaScript before Pages publishes the output; do not deploy the repository root, which can publish source files.
+`npm run deploy` builds browser assets before publishing. If you use Cloudflare Pages Git integration instead, configure the build command as `npm ci && npm run build` and the output directory as `public/`. Do not publish the repository root.
 
 ### Upgrading an existing installation
-1. Back up: `npx wrangler d1 export loomis_lms --remote --output backup-$(date +%F).sql`
-2. Apply migrations: `npm run d1:migrate:remote` (0014 converts payments to the ledger; balances are preserved).
-3. Deploy, and set the build output directory to `public` if you use the dashboard integration.
-4. Spot-check a few students' balances against the backup. To roll back, restore the export into a fresh database.
 
-## Testing
+Back up the remote database before applying pending migrations. Migration `0014` converts legacy payment totals into ledger entries while preserving student balances.
 
 ```bash
-npm run build       # compile TypeScript browser source before checks and E2E
-npm run check       # type-checks, applies every migration to an empty DB, checks HTML, and runs all scripts/test-*.ts
-npm run test:e2e    # starts wrangler with an isolated .build/e2e database and runs the end-to-end suite
+npx wrangler d1 export loomis_lms --remote --output backup-$(date +%F).sql
+npm run d1:migrate:remote
 ```
 
-Unit tests drive the real API handlers against an in-memory SQLite stand-in for D1 (`scripts/lib/d1.ts`), so they run in about a second: auth and session expiry, the route/permission table, ledger arithmetic and API rules, installment allocation, the balance-preserving migration, center-timezone dates, attendance scoping and alerts, onboarding and course messages, server-side URL validation, display formatting, and the no-HTML-strings lint. The e2e suite runs the same flows against real wrangler + D1.
+Deploy the updated application after the migration, then compare several student balances with the backup. To roll back, restore the export to a new database and update the Pages D1 binding.
+
+## Validation
+
+Run the build and checks before deploying. The build generates Cloudflare binding types, type-checks server and browser code, and compiles browser TypeScript into `public/`.
+
+```bash
+npm ci
+npm run build
+npm run check
+npm run test:e2e
+```
+
+`npm run check` type-checks the server, checks generated JavaScript syntax and HTML, applies all migrations to an in-memory SQLite database, and runs the `scripts/test-*.ts` unit tests. The end-to-end runner starts Wrangler with an isolated local D1 database and exercises the application through its HTTP interface.
+
+Unit tests invoke the API handlers against an in-memory SQLite stand-in for D1. Coverage includes authentication, session expiry, route permissions, ledger calculations, installment allocation, migrations, center-timezone dates, attendance authorization, onboarding, notifications, URL validation, display formatting, and frontend markup checks.
 
 ## Documentation
 
-- [SETUP-GUIDE.md](SETUP-GUIDE.md) — step-by-step Cloudflare setup (also as [PDF](SETUP-GUIDE.pdf)).
-- [SECURITY-AUDIT.md](SECURITY-AUDIT.md) — earlier security assessment.
-- [docs/superpowers/specs](docs/superpowers/specs) — design spec for the center-operations redesign.
+- [Cloudflare D1 Setup workflow](.github/workflows/cloudflare-d1-setup.yml): create the database, apply migrations, and optionally promote an administrator.
+- [Cloudflare Pages deployment workflow](.github/workflows/deploy-cloudflare-pages.yml): build, validate, and deploy the application.
+- [Security assessment](SECURITY-AUDIT.md): earlier review of application security controls.
+- [Design specifications](docs/superpowers/specs): product and architecture decisions.
 
 ## License
 
-[GNU General Public License v3.0](LICENSE). You may run, modify and distribute it, including commercially, as long as derivative works stay open source under the GPLv3.
+Loomis LMS is licensed under the [GNU General Public License v3.0](LICENSE). You may use, modify, and distribute the software, including for commercial purposes, under the terms of that license.
 
 ---
 
