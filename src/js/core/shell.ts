@@ -60,7 +60,9 @@ export function mountShell({ user, subtitle, nav }: { user: SerializedUser; subt
       h('div', { class: 'app__body' },
         h('header', { class: 'topbar' }, brand.cloneNode(true),
           h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Sign out', 'data-action': 'logout' }, icon('logout'))),
-        h('main', { class: 'main' }, view))));
+        h('main', { class: 'main' }, view),
+        h('footer', { class: 'brand-credit' }, 'Developed by ',
+          h('a', { href: 'https://www.acuqo.com/' }, 'Acuqo Technology')))));
   return view;
 }
 

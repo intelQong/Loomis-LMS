@@ -290,6 +290,7 @@ Loomis LMS is licensed under the [GNU General Public License v3.0](LICENSE). You
 ---
 
 <p align="center">
-  Maintained by <a href="https://github.com/intelQong">intelQong</a> • Built on <a href="https://pages.cloudflare.com/">Cloudflare Pages</a> & <a href="https://developers.cloudflare.com/d1/">D1</a><br>
+  Developed by <a href="https://www.acuqo.com/">Acuqo Technology</a> • Maintained by <a href="https://github.com/intelQong">intelQong</a><br>
+  Built on <a href="https://pages.cloudflare.com/">Cloudflare Pages</a> & <a href="https://developers.cloudflare.com/d1/">D1</a><br>
   <sub>In daily production at AIMS English, Chattogram</sub>
 </p>

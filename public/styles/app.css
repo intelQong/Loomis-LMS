@@ -118,6 +118,11 @@ img { max-width: 100%; }
 .main { min-width: 0; padding: var(--s-6) var(--s-8) var(--s-10); }
 .main__inner { max-width: 1180px; margin: 0 auto; }
 .topbar { display: none; }
+.brand-credit { padding: 0 var(--s-8) var(--s-4); color: var(--c-muted); text-align: center; font-size: var(--fs-xs); }
+.brand-credit a { color: inherit; text-underline-offset: 0.15em; }
+.brand-credit a:hover { color: var(--c-primary-strong); }
+.auth__brand .brand-credit { padding: var(--s-2) 0 0; color: inherit; opacity: 0.85; text-align: left; }
+.auth__brand .brand-credit a { color: inherit; }
 
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; margin-bottom: var(--s-6); }
 .page-head h1 { font-size: var(--fs-2xl); }
