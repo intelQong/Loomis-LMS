@@ -1,7 +1,23 @@
 // The course catalog: the single source for fees and course details.
-// Imported by the API (functions/_lib/catalog.js) and the browser (js/core/catalog.js).
+// Imported by the API and compiled to /data/courses.js for the browser.
 // Edit fees here only.
-export const COURSES = {
+
+export interface Course {
+  name: string;
+  category: string;
+  duration: string;
+  sessions: string;
+  originalFee?: number;
+  totalFee: number;
+  features: string[];
+  defaultSchedule?: {
+    days: string;
+    time: string;
+    sessions?: number;
+  };
+}
+
+export const COURSES: Record<string, Course> = {
   "ielts-regular": {
     name: "IELTS Regular (AC/GT)",
     category: "IELTS",

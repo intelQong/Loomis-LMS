@@ -2,24 +2,35 @@
 import { json, httpError, readJson, required, oneOf, getCookie, clientIp, logAction } from './http.js';
 import { assertRateLimit, RATE_LIMITS, validatePasswordStrength, setPassword } from './auth.js';
 import { USER_SELECT, serializeUser } from './users.js';
+import { isJsonObject, isUserRecord, type ApiContext, type RouteParams, type UserRecord, type UserRole } from './model.js';
 
-export async function listUsers({ env }) {
+type StaffRecord = { id: string; first_name: string; last_name: string; email: string; role: UserRole };
+
+function isStaffRecord(value: unknown): value is StaffRecord {
+  return isJsonObject(value) && typeof value.id === 'string'
+    && typeof value.first_name === 'string' && typeof value.last_name === 'string'
+    && typeof value.email === 'string'
+    && (value.role === 'admin' || value.role === 'faculty');
+}
+
+export async function listUsers({ env }: ApiContext): Promise<Response> {
   const { results } = await env.DB.prepare(`${USER_SELECT} ORDER BY created_at DESC`).all();
   return json({ users: results.map(serializeUser) });
 }
 
-export async function listStaff({ env }) {
+export async function listStaff({ env }: ApiContext): Promise<Response> {
   const { results } = await env.DB.prepare(`SELECT id, first_name, last_name, email, role FROM users
     WHERE role IN ('faculty', 'admin') AND status = 'active' ORDER BY first_name`).all();
-  return json({ staff: results.map(r => ({ id: r.id, firstName: r.first_name, lastName: r.last_name, email: r.email, role: r.role })) });
+  return json({ staff: results.filter(isStaffRecord).map(r => ({ id: r.id, firstName: r.first_name, lastName: r.last_name, email: r.email, role: r.role })) });
 }
 
-export async function updateUser({ request, env }, user, { id }) {
+export async function updateUser({ request, env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   const body = await readJson(request);
-  const target = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
-  if (!target) throw httpError('User not found.', 404);
-  const set = {};
-  const notes = [];
+  const target: unknown = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+  if (!isUserRecord(target)) throw httpError('User not found.', 404);
+  const set: Record<string, string> = {};
+  const notes: string[] = [];
   if (body.role !== undefined) {
     set.role = oneOf(body.role, ['student', 'faculty', 'admin'], 'role', 'role');
     notes.push(`role ${target.role} → ${set.role}`);
@@ -35,8 +46,9 @@ export async function updateUser({ request, env }, user, { id }) {
   }
   if (body.newPassword) {
     await assertRateLimit(env, `superadmin-reset:${clientIp(request)}:${user.id}`, RATE_LIMITS.adminPasswordReset);
-    validatePasswordStrength(body.newPassword, 'newPassword');
-    await setPassword(env, id, body.newPassword);
+    const newPassword = String(body.newPassword);
+    validatePasswordStrength(newPassword, 'newPassword');
+    await setPassword(env, id, newPassword);
     // Sign the target out everywhere — except the caller's own current session.
     await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').bind(id, getCookie(request, 'loomis_session')).run();
     notes.push('password reset');
@@ -46,7 +58,7 @@ export async function updateUser({ request, env }, user, { id }) {
   return json({ ok: true });
 }
 
-export async function listAuditLogs({ env }, user, params, url) {
+export async function listAuditLogs({ env }: ApiContext, user: UserRecord, params: Record<string, string>, url: URL): Promise<Response> {
   const limit = Math.min(Number(url.searchParams.get('limit')) || 200, 500);
   const { results } = await env.DB.prepare('SELECT id, admin_email, action, details, target_id, created_at FROM audit_logs ORDER BY created_at DESC LIMIT ?')
     .bind(limit).all();

@@ -8,9 +8,26 @@ import * as attendance from './attendance.js';
 import * as comms from './comms.js';
 import * as settings from './settings.js';
 import * as admin from './admin.js';
+import type { ApiContext, RouteParams, UserRecord, UserRole } from './model.js';
 
-const STAFF = ['admin', 'faculty'];
-const ADMIN = ['admin'];
+const STAFF = ['admin', 'faculty'] as const;
+const ADMIN = ['admin'] as const;
+
+type PublicHandler = (context: ApiContext) => Promise<Response>;
+type AuthenticatedHandler = (
+  context: ApiContext,
+  user: UserRecord,
+  params: RouteParams,
+  url: URL
+) => Promise<Response>;
+type PublicRouteDefinition = readonly [string, string, PublicHandler, 'public'];
+type AuthenticatedRouteDefinition = readonly [
+  string,
+  string,
+  AuthenticatedHandler,
+  'any' | 'super' | readonly UserRole[]
+];
+type RouteDefinition = PublicRouteDefinition | AuthenticatedRouteDefinition;
 
 export const ROUTES = [
   ['POST', 'auth/signup', auth.signup, 'public'],
@@ -60,19 +77,33 @@ export const ROUTES = [
   ['GET', 'admin/logs', admin.listAuditLogs, ADMIN],
   ['GET', 'admin/users', admin.listUsers, 'super'],
   ['PATCH', 'admin/users/:id', admin.updateUser, 'super']
-];
+] as const satisfies readonly RouteDefinition[];
 
-const compiled = ROUTES.map(([method, pattern, handler, roles]) => ({ method, parts: pattern.split('/'), handler, roles }));
+function compileRoute(route: RouteDefinition): CompiledRoute {
+  if (route[3] === 'public') {
+    const [method, pattern, handler] = route;
+    return { method, parts: pattern.split('/'), handler, roles: 'public' };
+  }
+  const [method, pattern, handler, roles] = route;
+  return { method, parts: pattern.split('/'), handler, roles };
+}
 
-export function match(method, pathParts) {
+const compiled: CompiledRoute[] = ROUTES.map(compileRoute);
+
+export type CompiledRoute =
+  | { method: string; parts: string[]; handler: PublicHandler; roles: 'public' }
+  | { method: string; parts: string[]; handler: AuthenticatedHandler; roles: 'any' | 'super' | readonly UserRole[] };
+type MatchedRoute = CompiledRoute & { params: RouteParams };
+
+export function match(method: string, pathParts: string[]): MatchedRoute | null {
   for (const route of compiled) {
     if (route.method !== method || route.parts.length !== pathParts.length) continue;
-    const params = {};
+    const params: RouteParams = {};
     const ok = route.parts.every((part, i) => {
       if (part.startsWith(':')) { params[part.slice(1)] = decodeURIComponent(pathParts[i]); return true; }
       return part === pathParts[i];
     });
-    if (ok) return { handler: route.handler, roles: route.roles, params };
+    if (ok) return { ...route, params };
   }
   return null;
 }

@@ -1,72 +1,79 @@
 // Request/response helpers shared by every API module.
+import type { ApiErrorResponse, AppEnv, JsonBody, UserRecord } from './model.js';
 
-export function json(data, status = 200, cookie = null) {
-  const headers = {
+export function json(data: unknown, status = 200, cookie: string | null = null): Response {
+  const headers = new Headers({
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
-  };
-  if (cookie) headers['Set-Cookie'] = cookie;
+  });
+  if (cookie) headers.set('Set-Cookie', cookie);
   return new Response(data === null ? null : JSON.stringify(data), { status, headers });
 }
 
-export function error(message, status = 500, field = undefined) {
-  return json(field ? { error: message, field } : { error: message }, status);
+export function error(message: string, status = 500, field?: string): Response {
+  const body: ApiErrorResponse = field ? { error: message, field } : { error: message };
+  return json(body, status);
 }
 
 // `field` names the form input the error belongs to, so the UI can show it inline.
-export function httpError(message, status, field = undefined) {
-  const err = new Error(message);
-  err.status = status;
-  if (field) err.field = field;
-  return err;
+export class HttpError extends Error {
+  constructor(message: string, readonly status: number, readonly field?: string) {
+    super(message);
+    this.name = 'HttpError';
+  }
 }
 
-export async function readJson(request) {
+export function httpError(message: string, status: number, field?: string): HttpError {
+  return new HttpError(message, status, field);
+}
+
+export async function readJson(request: Request): Promise<JsonBody> {
   try {
-    const body = await request.json();
-    return body && typeof body === 'object' ? body : {};
+    const body: unknown = await request.json();
+    return body && typeof body === 'object' ? Object.fromEntries(Object.entries(body)) : {};
   } catch {
     return {};
   }
 }
 
-export function required(value, label, field = undefined) {
+export function required(value: unknown, label: string, field?: string): string {
   if (value === undefined || value === null || String(value).trim() === '') {
     throw httpError(`${label} is required.`, 400, field);
   }
   return String(value).trim();
 }
 
-export function oneOf(value, allowed, label, field = undefined) {
+export function oneOf<const T extends readonly string[]>(value: unknown, allowed: T, label: string, field?: string): T[number] {
   const v = String(value ?? '').trim();
-  if (!allowed.includes(v)) throw httpError(`Invalid ${label}.`, 400, field);
-  return v;
+  const match = allowed.find(option => option === v);
+  if (match === undefined) throw httpError(`Invalid ${label}.`, 400, field);
+  return match;
 }
 
 // Whole taka, strictly positive.
-export function positiveInt(value, label, field = undefined) {
+export function positiveInt(value: unknown, label: string, field?: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n <= 0) throw httpError(`${label} must be a whole number above 0.`, 400, field);
   return n;
 }
 
-export function text(value, max = 500) {
+export function text(value: unknown, max = 500): string {
   return String(value ?? '').trim().slice(0, max);
 }
 
-export function isIsoDate(value) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) && !Number.isNaN(Date.parse(value));
+export function isIsoDate(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 }
 
-export function getCookie(request, name) {
+export function getCookie(request: Request, name: string): string {
   const cookie = request.headers.get('Cookie') || '';
   return cookie.split(';').map(part => part.trim()).find(part => part.startsWith(`${name}=`))?.split('=')[1] || '';
 }
 
-export function enforceSameOrigin(request, method) {
+export function enforceSameOrigin(request: Request, method: string): void {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return;
   const secFetchSite = request.headers.get('Sec-Fetch-Site');
   if (secFetchSite && ['cross-site', 'none'].includes(secFetchSite)) {
@@ -81,17 +88,17 @@ export function enforceSameOrigin(request, method) {
   if (!sameOrigin) throw httpError('Cross-site request blocked.', 403);
 }
 
-export function clientIp(request) {
+export function clientIp(request: Request): string {
   return request.headers.get('CF-Connecting-IP')
     || (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim()
     || 'unknown';
 }
 
-export function randomId() {
+export function randomId(): string {
   return (crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')).slice(0, 32);
 }
 
-export async function logAction(env, actor, action, details, targetId = null) {
+export async function logAction(env: AppEnv, actor: UserRecord | null, action: string, details: string, targetId: string | null = null): Promise<void> {
   try {
     await env.DB.prepare('INSERT INTO audit_logs (id, user_id, admin_email, action, details, target_id) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(crypto.randomUUID(), actor ? actor.id : 'system', actor ? actor.email : 'System', action, details, targetId)

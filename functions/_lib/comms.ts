@@ -2,11 +2,71 @@
 import { json, httpError, readJson, required, oneOf, text, isIsoDate, randomId, logAction } from './http.js';
 import { COURSES, normalizeCourseIds } from './catalog.js';
 import { loadStudentFor } from './students.js';
+import { isJsonObject, type ApiContext, type RouteParams, type UserRecord } from './model.js';
 
 const MAX_IMAGE_CHARS = 960_000; // ≈ 700 KB image as a base64 data URL
+type NotificationResponse = {
+  id: string;
+  title: string;
+  body: string;
+  targetType: 'all' | 'course' | 'assigned' | 'individual';
+  targetUserId: string;
+  targetFacultyId: string;
+  targetCourseId: string;
+  sentBy: string;
+  senderRole: UserRecord['role'];
+  imageUrl: string;
+  createdAt: string;
+};
+type AnnouncementResponse = {
+  id: string;
+  title: string;
+  body: string;
+  linkUrl: string;
+  linkText: string;
+  imageUrl: string;
+  videoUrl: string;
+  bgGradient: string;
+  createdAt: string;
+};
+type NotificationDbRecord = Record<string, unknown> & {
+  id: string;
+  title: string;
+  body: string;
+  target_type: NotificationResponse['targetType'];
+  sent_by: string;
+  sender_role: UserRecord['role'];
+  created_at: string;
+};
+type AnnouncementDbRecord = Record<string, unknown> & {
+  id: string;
+  title: string;
+  created_at: string;
+};
+
+function stringColumn(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function isNotificationTarget(value: unknown): value is NotificationResponse['targetType'] {
+  return value === 'all' || value === 'course' || value === 'assigned' || value === 'individual';
+}
+
+function isNotificationRecord(value: unknown): value is NotificationDbRecord {
+  return isJsonObject(value) && typeof value.id === 'string' && typeof value.title === 'string'
+    && typeof value.body === 'string' && isNotificationTarget(value.target_type)
+    && typeof value.sent_by === 'string'
+    && (value.sender_role === 'student' || value.sender_role === 'faculty' || value.sender_role === 'admin')
+    && typeof value.created_at === 'string';
+}
+
+function isAnnouncementRecord(value: unknown): value is AnnouncementDbRecord {
+  return isJsonObject(value) && typeof value.id === 'string'
+    && typeof value.title === 'string' && typeof value.created_at === 'string';
+}
 
 // https URLs or inline data:image URLs only; anything else (javascript:, http:) is refused.
-export function imageUrl(value, field = 'imageUrl') {
+export function imageUrl(value: unknown, field = 'imageUrl'): string {
   const v = String(value || '').trim();
   if (!v) return '';
   if (v.length > MAX_IMAGE_CHARS) throw httpError('Image is too large (max 700 KB).', 400, field);
@@ -15,7 +75,7 @@ export function imageUrl(value, field = 'imageUrl') {
   throw httpError('Image must be an https link or an uploaded image.', 400, field);
 }
 
-function linkUrl(value, field) {
+function linkUrl(value: unknown, field: string): string {
   const v = String(value || '').trim();
   if (!v) return '';
   if (/^https?:\/\/[^\s"'<>]+$/i.test(v)) return v;
@@ -23,7 +83,7 @@ function linkUrl(value, field) {
 }
 
 // Only embeds the CSP frame-src allows: YouTube (privacy mode) and Vimeo.
-export function videoEmbedUrl(value) {
+export function videoEmbedUrl(value: unknown): string {
   let v = String(value || '').trim();
   if (!v) return '';
   if (v.startsWith('<')) v = (v.match(/src=["']([^"']+)["']/i) || [])[1] || '';
@@ -31,7 +91,7 @@ export function videoEmbedUrl(value) {
   try { url = new URL(v); } catch { return ''; }
   if (url.protocol !== 'https:') return '';
   const host = url.hostname.replace(/^www\./, '');
-  const id = segment => (segment && /^[\w-]+$/.test(segment) ? segment : '');
+  const id = (segment: string | null | undefined) => (segment && /^[\w-]+$/.test(segment) ? segment : '');
   let videoId = '';
   if (host === 'youtube.com' && url.pathname === '/watch') videoId = id(url.searchParams.get('v'));
   else if (host === 'youtu.be') videoId = id(url.pathname.split('/')[1]);
@@ -48,23 +108,25 @@ const GRADIENT = /^linear-gradient\(\d{1,3}deg, ?#[0-9a-f]{6} 0%, ?#[0-9a-f]{6} 
 
 // ---------------------------------------------------------------- notifications
 
-function serializeNotification(row) {
+function serializeNotification(value: unknown): NotificationResponse {
+  if (!isNotificationRecord(value)) throw new TypeError('Invalid notification record from database.');
+  const row = value;
   return {
     id: row.id,
     title: row.title,
     body: row.body,
     targetType: row.target_type,
-    targetUserId: row.target_user_id || '',
-    targetFacultyId: row.target_faculty_id || '',
-    targetCourseId: row.target_course_id || '',
+    targetUserId: stringColumn(row.target_user_id),
+    targetFacultyId: stringColumn(row.target_faculty_id),
+    targetCourseId: stringColumn(row.target_course_id),
     sentBy: row.sent_by,
     senderRole: row.sender_role,
-    imageUrl: row.image_url || '',
+    imageUrl: stringColumn(row.image_url),
     createdAt: row.created_at
   };
 }
 
-export async function listNotifications({ env }, user) {
+export async function listNotifications({ env }: ApiContext, user: UserRecord): Promise<Response> {
   let stmt;
   if (user.role === 'admin') {
     stmt = env.DB.prepare('SELECT * FROM notifications ORDER BY created_at DESC LIMIT 100');
@@ -83,7 +145,7 @@ export async function listNotifications({ env }, user) {
   return json({ notifications: results.map(serializeNotification) });
 }
 
-export async function createNotification({ request, env }, user) {
+export async function createNotification({ request, env }: ApiContext, user: UserRecord): Promise<Response> {
   const body = await readJson(request);
   const title = required(body.title, 'Title', 'title').slice(0, 120);
   const message = required(body.body, 'Message', 'body').slice(0, 4000);
@@ -110,7 +172,8 @@ export async function createNotification({ request, env }, user) {
   return json({ ok: true, id }, 201);
 }
 
-export async function deleteNotification({ env }, user, { id }) {
+export async function deleteNotification({ env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   const row = await env.DB.prepare('SELECT sent_by FROM notifications WHERE id = ?').bind(id).first();
   if (!row) throw httpError('Notification not found.', 404);
   if (user.role !== 'admin' && row.sent_by !== user.id) throw httpError('Not allowed.', 403);
@@ -120,21 +183,23 @@ export async function deleteNotification({ env }, user, { id }) {
 
 // ---------------------------------------------------------------- announcements
 
-function serializeAnnouncement(row) {
+function serializeAnnouncement(value: unknown): AnnouncementResponse {
+  if (!isAnnouncementRecord(value)) throw new TypeError('Invalid announcement record from database.');
+  const row = value;
   return {
     id: row.id,
     title: row.title,
-    body: row.body || '',
-    linkUrl: row.link_url || '',
-    linkText: row.link_text || '',
-    imageUrl: row.image_url || '',
-    videoUrl: row.video_url || '',
-    bgGradient: row.bg_gradient || '',
+    body: stringColumn(row.body),
+    linkUrl: stringColumn(row.link_url),
+    linkText: stringColumn(row.link_text),
+    imageUrl: stringColumn(row.image_url),
+    videoUrl: stringColumn(row.video_url),
+    bgGradient: stringColumn(row.bg_gradient),
     createdAt: row.created_at
   };
 }
 
-function announcementFields(body) {
+function announcementFields(body: Record<string, unknown>): [string, string, string, string, string, string, string] {
   const videoUrl = videoEmbedUrl(body.videoUrl);
   if (body.videoUrl && !videoUrl) throw httpError('Video must be a YouTube or Vimeo link.', 400, 'videoUrl');
   const bgGradient = String(body.bgGradient || '').trim();
@@ -150,12 +215,12 @@ function announcementFields(body) {
   ];
 }
 
-export async function listAnnouncements({ env }) {
+export async function listAnnouncements({ env }: ApiContext): Promise<Response> {
   const { results } = await env.DB.prepare('SELECT * FROM announcements WHERE active = 1 ORDER BY created_at DESC').all();
   return json({ announcements: results.map(serializeAnnouncement) });
 }
 
-export async function createAnnouncement({ request, env }, user) {
+export async function createAnnouncement({ request, env }: ApiContext, user: UserRecord): Promise<Response> {
   const fields = announcementFields(await readJson(request));
   const id = randomId().slice(0, 16);
   await env.DB.prepare(`INSERT INTO announcements (id, title, body, link_url, link_text, image_url, video_url, bg_gradient, active, created_at)
@@ -164,7 +229,8 @@ export async function createAnnouncement({ request, env }, user) {
   return json({ ok: true, id }, 201);
 }
 
-export async function updateAnnouncement({ request, env }, user, { id }) {
+export async function updateAnnouncement({ request, env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   if (!await env.DB.prepare('SELECT id FROM announcements WHERE id = ? AND active = 1').bind(id).first()) {
     throw httpError('Announcement not found.', 404);
   }
@@ -175,7 +241,8 @@ export async function updateAnnouncement({ request, env }, user, { id }) {
   return json({ ok: true });
 }
 
-export async function deleteAnnouncement({ env }, user, { id }) {
+export async function deleteAnnouncement({ env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   await env.DB.prepare('DELETE FROM announcements WHERE id = ?').bind(id).run();
   await logAction(env, user, 'DELETE_ANNOUNCEMENT', `Deleted announcement ${id}`, id);
   return json({ ok: true });
@@ -183,12 +250,12 @@ export async function deleteAnnouncement({ env }, user, { id }) {
 
 // ---------------------------------------------------------------- services
 
-export async function listServices({ env }) {
+export async function listServices({ env }: ApiContext): Promise<Response> {
   const { results } = await env.DB.prepare('SELECT id, name, desc, url, icon FROM other_services WHERE active = 1 ORDER BY created_at DESC').all();
   return json({ services: results });
 }
 
-export async function createService({ request, env }, user) {
+export async function createService({ request, env }: ApiContext, user: UserRecord): Promise<Response> {
   const body = await readJson(request);
   const name = required(body.name, 'Name', 'name').slice(0, 80);
   const url = required(body.url, 'Link', 'url');
@@ -201,7 +268,8 @@ export async function createService({ request, env }, user) {
   return json({ ok: true, id }, 201);
 }
 
-export async function deleteService({ env }, user, { id }) {
+export async function deleteService({ env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   await env.DB.prepare('DELETE FROM other_services WHERE id = ?').bind(id).run();
   await logAction(env, user, 'DELETE_SERVICE', `Deleted service ${id}`, id);
   return json({ ok: true });
@@ -209,12 +277,12 @@ export async function deleteService({ env }, user, { id }) {
 
 // ---------------------------------------------------------------- calendar
 
-export async function listCalendar({ env }) {
+export async function listCalendar({ env }: ApiContext): Promise<Response> {
   const { results } = await env.DB.prepare('SELECT id, title, date, type, desc FROM academic_calendar ORDER BY date ASC').all();
   return json({ calendar: results });
 }
 
-export async function createCalendarEntry({ request, env }, user) {
+export async function createCalendarEntry({ request, env }: ApiContext, user: UserRecord): Promise<Response> {
   const body = await readJson(request);
   const title = required(body.title, 'Title', 'title').slice(0, 120);
   const date = required(body.date, 'Date', 'date');
@@ -227,7 +295,8 @@ export async function createCalendarEntry({ request, env }, user) {
   return json({ ok: true, id }, 201);
 }
 
-export async function deleteCalendarEntry({ env }, user, { id }) {
+export async function deleteCalendarEntry({ env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   await env.DB.prepare('DELETE FROM academic_calendar WHERE id = ?').bind(id).run();
   await logAction(env, user, 'DELETE_CALENDAR', `Deleted calendar entry ${id}`, id);
   return json({ ok: true });

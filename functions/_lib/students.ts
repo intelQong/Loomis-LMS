@@ -4,11 +4,12 @@ import { normalizeEmail, createPasswordHash, validatePasswordStrength, assertRat
 import { normalizeCourseIds, totalCourseFee } from './catalog.js';
 import { USER_SELECT, serializeUser, findUser } from './users.js';
 import { centerToday } from './time.js';
-import { splitPlan } from '../../public/js/core/format.js';
+import { splitPlan } from '../../src/js/core/format.js';
+import { isJsonObject, type ApiContext, type AppEnv, type RouteParams, type UserRecord } from './model.js';
 
-export const STUDENT_STATUSES = ['pending', 'active', 'suspended'];
+export const STUDENT_STATUSES = ['pending', 'active', 'suspended'] as const;
 
-export async function list({ env }, user) {
+export async function list({ env }: ApiContext, user: UserRecord): Promise<Response> {
   const stmt = user.role === 'faculty'
     ? env.DB.prepare(`${USER_SELECT} WHERE role = 'student' AND assigned_faculty_id = ? ORDER BY created_at DESC`).bind(user.id)
     : env.DB.prepare(`${USER_SELECT} WHERE role = 'student' ORDER BY created_at DESC`);
@@ -17,7 +18,7 @@ export async function list({ env }, user) {
 }
 
 // Students the caller may see: admins see all, faculty only their own, students only themselves.
-export async function loadStudentFor(env, user, studentId) {
+export async function loadStudentFor(env: AppEnv, user: UserRecord, studentId: string): Promise<UserRecord> {
   const student = await findUser(env, studentId);
   if (!student || student.role !== 'student') throw httpError('Student not found.', 404);
   if (user.role === 'faculty' && student.assigned_faculty_id !== user.id) throw httpError('This student is not assigned to you.', 403);
@@ -25,18 +26,19 @@ export async function loadStudentFor(env, user, studentId) {
   return student;
 }
 
-export async function get({ env }, user, { id }) {
+export async function get({ env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   return json({ student: serializeUser(await loadStudentFor(env, user, id)) });
 }
 
-async function validFacultyId(env, id) {
+async function validFacultyId(env: AppEnv, id: unknown): Promise<string> {
   if (!id) return '';
-  const staff = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND role IN ('faculty', 'admin')").bind(id).first();
+  const staff: unknown = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND role IN ('faculty', 'admin')").bind(id).first();
   if (!staff) throw httpError('Assigned faculty not found.', 400, 'assignedFacultyId');
-  return id;
+  return String(id);
 }
 
-export async function create({ request, env }, user) {
+export async function create({ request, env }: ApiContext, user: UserRecord): Promise<Response> {
   const body = await readJson(request);
   const firstName = required(body.firstName, 'First name', 'firstName');
   const lastName = required(body.lastName, 'Last name', 'lastName');
@@ -67,11 +69,12 @@ export async function create({ request, env }, user) {
 
 // Only fields present in the body change. Faculty may edit contact and schedule details of
 // their own students, but not status, assignment or courses (courses drive fees).
-export async function update({ request, env }, user, { id }) {
+export async function update({ request, env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   const existing = await loadStudentFor(env, user, id);
   const body = await readJson(request);
-  const set = {};
-  const has = key => Object.prototype.hasOwnProperty.call(body, key);
+  const set: Record<string, string | number> = {};
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
 
   if (has('firstName')) set.first_name = required(body.firstName, 'First name', 'firstName');
   if (has('lastName')) set.last_name = required(body.lastName, 'Last name', 'lastName');
@@ -104,14 +107,29 @@ export async function update({ request, env }, user, { id }) {
   await env.DB.prepare(`UPDATE users SET ${columns.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
     .bind(...columns.map(c => set[c]), new Date().toISOString(), id).run();
 
+  const existingFields: Record<string, unknown> = {
+    first_name: existing.first_name,
+    last_name: existing.last_name,
+    phone: existing.phone,
+    student_id: existing.student_id,
+    class_days: existing.class_days,
+    class_time: existing.class_time,
+    enrolled_date: existing.enrolled_date,
+    status: existing.status,
+    assigned_faculty_id: existing.assigned_faculty_id,
+    course: existing.course,
+    courses: existing.courses,
+    fees_charged: existing.fees_charged
+  };
   const changes = columns
-    .filter(c => String(existing[c] ?? '') !== String(set[c]))
-    .map(c => `${c}: ${existing[c] ?? '—'} → ${set[c]}`);
+    .filter(c => String(existingFields[c] ?? '') !== String(set[c]))
+    .map(c => `${c}: ${existingFields[c] ?? '—'} → ${set[c]}`);
   await logAction(env, user, 'UPDATE_STUDENT', `Updated ${existing.email}${changes.length ? `: ${changes.join('; ')}` : ' (no changes)'}`, id);
   return json({ student: serializeUser(await findUser(env, id)) });
 }
 
-export async function resetPassword({ request, env }, user, { id }) {
+export async function resetPassword({ request, env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   await assertRateLimit(env, `admin-reset:${clientIp(request)}:${user.id}`, RATE_LIMITS.adminPasswordReset);
   const body = await readJson(request);
   const newPassword = required(body.newPassword, 'New password', 'newPassword');
@@ -125,7 +143,8 @@ export async function resetPassword({ request, env }, user, { id }) {
 
 // Approves a pending signup and sets it up — courses, faculty, schedule, optional plan —
 // in one atomic batch.
-export async function approve({ request, env }, user, { id }) {
+export async function approve({ request, env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   const student = await loadStudentFor(env, user, id);
   if (student.status !== 'pending') throw httpError('Only pending students can be approved.', 409);
   const body = await readJson(request);
@@ -141,16 +160,18 @@ export async function approve({ request, env }, user, { id }) {
 
   const plan = body.installments;
   if (plan) {
-    const count = Number(plan.count);
+    const planBody = isJsonObject(plan) ? plan : {};
+    const count = Number(planBody.count);
     if (!Number.isInteger(count) || count < 1 || count > 24) throw httpError('Installments must be between 1 and 24.', 400, 'installmentCount');
-    if (!isIsoDate(plan.firstDue)) throw httpError('Choose the first due date.', 400, 'firstDue');
+    if (!isIsoDate(planBody.firstDue)) throw httpError('Choose the first due date.', 400, 'firstDue');
     statements.push(env.DB.prepare('DELETE FROM installments WHERE user_id = ?').bind(student.id));
-    for (const inst of splitPlan(fees, count, plan.firstDue)) {
+    for (const inst of splitPlan(fees, count, planBody.firstDue)) {
       statements.push(env.DB.prepare('INSERT INTO installments (id, user_id, amount, due_date, description) VALUES (?, ?, ?, ?, ?)')
         .bind(crypto.randomUUID(), student.id, inst.amount, inst.dueDate, ''));
     }
   }
   await env.DB.batch(statements);
-  await logAction(env, user, 'APPROVE_STUDENT', `Approved ${student.email} for ${courseIds.join(', ')}${plan ? ` with a ${plan.count}-part plan` : ''}`, student.id);
+  const planCount = isJsonObject(plan) ? plan.count : undefined;
+  await logAction(env, user, 'APPROVE_STUDENT', `Approved ${student.email} for ${courseIds.join(', ')}${plan ? ` with a ${planCount}-part plan` : ''}`, student.id);
   return json({ student: serializeUser(await findUser(env, student.id)) });
 }

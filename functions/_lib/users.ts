@@ -1,6 +1,7 @@
 // One SELECT shape for users, with ledger totals, and one JSON shape for the browser.
 import { normalizeCourseIds } from './catalog.js';
 import { isSuperAdminEmail } from './auth.js';
+import { isUserRecord, type AppEnv, type SerializedUser, type UserRecord } from './model.js';
 
 // credited = everything that reduces the balance. paid / discount also include corrections
 // that point at a payment/refund or a discount, so fixing a mistake fixes the totals.
@@ -14,8 +15,10 @@ export const USER_SELECT = `
     COALESCE((SELECT SUM(CASE WHEN p.kind = 'refund' THEN -p.amount ELSE p.amount END) ${ROWS}), 0) AS ledger_credited
   FROM users`;
 
-export function serializeUser(row) {
-  const user = {
+export function serializeUser(value: unknown): SerializedUser {
+  if (!isUserRecord(value)) throw new TypeError('Invalid user record from database.');
+  const row = value;
+  const user: SerializedUser = {
     id: row.id,
     firstName: row.first_name,
     lastName: row.last_name,
@@ -41,6 +44,7 @@ export function serializeUser(row) {
   return user;
 }
 
-export async function findUser(env, id) {
-  return env.DB.prepare(`${USER_SELECT} WHERE users.id = ?`).bind(id).first();
+export async function findUser(env: AppEnv, id: string): Promise<UserRecord | null> {
+  const row: unknown = await env.DB.prepare(`${USER_SELECT} WHERE users.id = ?`).bind(id).first();
+  return isUserRecord(row) ? row : null;
 }

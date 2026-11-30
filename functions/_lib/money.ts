@@ -3,12 +3,56 @@ import { json, httpError, readJson, required, oneOf, isIsoDate, positiveInt, tex
 import { loadStudentFor } from './students.js';
 import { USER_SELECT, PAID_CASE } from './users.js';
 import { centerToday } from './time.js';
+import {
+  isJsonObject,
+  isUserRecord,
+  type ApiContext,
+  type AppEnv,
+  type JsonBody,
+  type LedgerEntry,
+  type LedgerEntryCreatedResponse,
+  type LedgerEntryPayload,
+  type InstallmentStatus,
+  type PaymentKind,
+  type RouteParams,
+  type UserRecord
+} from './model.js';
 
-function serializeInstallment(row) {
-  return { id: row.id, amount: row.amount || 0, dueDate: row.due_date, description: row.description || '', createdAt: row.created_at };
+type Installment = { id: string; amount: number; dueDate: string; description: string; createdAt?: string };
+type InstallmentRow = JsonBody & { id: string; amount: number; due_date: string };
+type LedgerRow = JsonBody & { id: string; kind: PaymentKind; amount: number; date: string };
+type PlanRow = { id: string; user_id: string; amount: number; due_date: string };
+
+function isInstallmentRow(value: unknown): value is InstallmentRow {
+  return isJsonObject(value) && typeof value.id === 'string' && typeof value.amount === 'number'
+    && typeof value.due_date === 'string';
 }
 
-export async function listInstallments({ env }, user, params, url) {
+function isLedgerRow(value: unknown): value is LedgerRow {
+  return isJsonObject(value) && typeof value.id === 'string' && typeof value.amount === 'number'
+    && isPaymentKind(value.kind) && typeof value.date === 'string';
+}
+
+function isPlanRow(value: unknown): value is PlanRow {
+  return isJsonObject(value) && typeof value.id === 'string' && typeof value.user_id === 'string'
+    && typeof value.amount === 'number' && typeof value.due_date === 'string';
+}
+
+function serializeInstallment(value: unknown): Installment {
+  if (!isInstallmentRow(value)) {
+    throw new TypeError('Invalid installment record from database.');
+  }
+  const row = value;
+  return {
+    id: row.id,
+    amount: Number(row.amount) || 0,
+    dueDate: row.due_date,
+    description: typeof row.description === 'string' ? row.description : '',
+    createdAt: typeof row.created_at === 'string' ? row.created_at : undefined
+  };
+}
+
+export async function listInstallments({ env }: ApiContext, user: UserRecord, params: Record<string, string>, url: URL): Promise<Response> {
   const requested = url.searchParams.get('userId');
   if (!requested && user.role !== 'student') {
     const { results } = user.role === 'faculty'
@@ -20,17 +64,18 @@ export async function listInstallments({ env }, user, params, url) {
   const student = await loadStudentFor(env, user, requested || user.id);
   const { results } = await env.DB.prepare('SELECT * FROM installments WHERE user_id = ? ORDER BY due_date ASC').bind(student.id).all();
   const today = centerToday(env.CENTER_TZ);
-  return json({ installments: allocateInstallments(results.map(serializeInstallment), student.ledger_credited, today) });
+  return json({ installments: allocateInstallments(results.map(serializeInstallment), student.ledger_credited ?? 0, today) });
 }
 
 // Replaces a student's whole plan atomically: the delete and inserts share one batch,
 // so a bad row can no longer wipe the existing plan.
-export async function saveInstallments({ request, env }, user) {
+export async function saveInstallments({ request, env }: ApiContext, user: UserRecord): Promise<Response> {
   const body = await readJson(request);
   const student = await loadStudentFor(env, user, required(body.userId, 'Student', 'userId'));
   const rows = Array.isArray(body.installments) ? body.installments : [];
   if (rows.length > 24) throw httpError('A plan can have at most 24 installments.', 400);
-  const inserts = rows.map((inst, i) => {
+  const inserts = rows.map((value: unknown, i: number) => {
+    const inst = isJsonObject(value) ? value : {};
     const dueDate = inst.dueDate || inst.due_date;
     if (!isIsoDate(dueDate)) throw httpError(`Installment ${i + 1}: invalid due date.`, 400);
     return env.DB.prepare('INSERT INTO installments (id, user_id, amount, due_date, description) VALUES (?, ?, ?, ?, ?)')
@@ -43,16 +88,20 @@ export async function saveInstallments({ request, env }, user) {
 
 // ---------------------------------------------------------------- ledger
 
-export const LEDGER_KINDS = ['payment', 'discount', 'refund', 'correction'];
+export const LEDGER_KINDS = ['payment', 'discount', 'refund', 'correction'] as const;
+
+function isPaymentKind(value: unknown): value is PaymentKind {
+  return LEDGER_KINDS.some(kind => kind === value);
+}
 
 // How much of the fee a set of ledger rows has covered. Refunds give money back.
-export function ledgerCredit(rows) {
+export function ledgerCredit(rows: Array<Pick<LedgerEntry, 'kind' | 'amount'>>): number {
   return rows.reduce((sum, row) => sum + (row.kind === 'refund' ? -row.amount : row.amount), 0);
 }
 
 // Applies the credited total to installments in due-date order. An installment is
 // 'paid' when fully covered, otherwise 'overdue' past its due date, else 'due'.
-export function allocateInstallments(installments, credited, today) {
+export function allocateInstallments(installments: Installment[], credited: number, today: string): Array<Installment & { remaining: number; status: InstallmentStatus }> {
   let left = Math.max(0, credited);
   return [...installments]
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
@@ -65,21 +114,25 @@ export function allocateInstallments(installments, credited, today) {
     });
 }
 
-function serializeEntry(row) {
+function serializeEntry(value: unknown): LedgerEntry {
+  if (!isLedgerRow(value)) {
+    throw new TypeError('Invalid ledger record from database.');
+  }
+  const row = value;
   return {
     id: row.id,
     kind: row.kind,
     amount: row.amount,
-    method: row.method || '',
-    note: row.note || row.description || '',
+    method: typeof row.method === 'string' ? row.method : '',
+    note: typeof row.note === 'string' ? row.note : (typeof row.description === 'string' ? row.description : ''),
     date: row.date,
-    recordedBy: row.recorded_by || '',
-    recordedByName: row.recorder_first ? `${row.recorder_first} ${row.recorder_last}` : (row.recorded_by === 'system' ? 'System' : ''),
-    correctsId: row.corrects_id || ''
+    recordedBy: typeof row.recorded_by === 'string' ? row.recorded_by : '',
+    recordedByName: typeof row.recorder_first === 'string' ? `${row.recorder_first} ${row.recorder_last || ''}`.trim() : (row.recorded_by === 'system' ? 'System' : ''),
+    correctsId: typeof row.corrects_id === 'string' ? row.corrects_id : ''
   };
 }
 
-async function ledgerRows(env, studentId) {
+async function ledgerRows(env: AppEnv, studentId: string): Promise<unknown[]> {
   const { results } = await env.DB.prepare(`
     SELECT payments.*, u.first_name AS recorder_first, u.last_name AS recorder_last
     FROM payments LEFT JOIN users u ON u.id = payments.recorded_by
@@ -87,23 +140,26 @@ async function ledgerRows(env, studentId) {
   return results;
 }
 
-export async function getLedger({ env }, user, { id }) {
+export async function getLedger({ env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   const student = await loadStudentFor(env, user, id);
   let credited = 0;
   const entries = (await ledgerRows(env, student.id)).map(row => {
-    credited += row.kind === 'refund' ? -row.amount : row.amount;
-    return { ...serializeEntry(row), balanceAfter: (student.fees_charged || 0) - credited };
+    const entry = serializeEntry(row);
+    credited += entry.kind === 'refund' ? -entry.amount : entry.amount;
+    return { ...entry, balanceAfter: (student.fees_charged || 0) - credited };
   });
   return json({ entries, feesCharged: student.fees_charged || 0, balance: (student.fees_charged || 0) - credited });
 }
 
-export async function addLedgerEntry({ request, env }, user, { id }) {
+export async function addLedgerEntry({ request, env }: ApiContext, user: UserRecord, params: RouteParams): Promise<Response> {
+  const { id } = params;
   const student = await loadStudentFor(env, user, id);
   const body = await readJson(request);
   const kind = oneOf(body.kind, LEDGER_KINDS, 'entry type', 'kind');
   const note = text(body.note);
-  const balance = (student.fees_charged || 0) - student.ledger_credited;
-  let amount;
+  const balance = (student.fees_charged || 0) - (student.ledger_credited ?? 0);
+  let amount: number;
   if (kind === 'correction') {
     amount = Number(body.amount);
     if (!Number.isInteger(amount) || amount === 0) throw httpError('Correction must be a whole number other than 0.', 400, 'amount');
@@ -113,8 +169,9 @@ export async function addLedgerEntry({ request, env }, user, { id }) {
     if ((kind === 'payment' || kind === 'discount') && amount > balance) {
       throw httpError(`Amount exceeds balance due (৳${balance.toLocaleString('en-US')}).`, 400, 'amount');
     }
-    if (kind === 'refund' && amount > student.ledger_paid) {
-      throw httpError(`Refund exceeds amount paid (৳${student.ledger_paid.toLocaleString('en-US')}).`, 400, 'amount');
+    const paid = student.ledger_paid ?? 0;
+    if (kind === 'refund' && amount > paid) {
+      throw httpError(`Refund exceeds amount paid (৳${paid.toLocaleString('en-US')}).`, 400, 'amount');
     }
   }
   const correctsId = kind === 'correction' ? text(body.correctsId, 64) : '';
@@ -122,39 +179,55 @@ export async function addLedgerEntry({ request, env }, user, { id }) {
     throw httpError('The entry being corrected was not found.', 400, 'correctsId');
   }
 
+  const payload: LedgerEntryPayload = {
+    kind,
+    amount,
+    note,
+    method: text(body.method, 30),
+    correctsId
+  };
   const entryId = crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO payments (id, user_id, amount, description, status, kind, method, note, recorded_by, corrects_id, date)
     VALUES (?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?)`)
-    .bind(entryId, student.id, amount, note || kind, kind, text(body.method, 30), note, user.id, correctsId, new Date().toISOString()).run();
-  const newBalance = balance - (kind === 'refund' ? -amount : amount);
-  await logAction(env, user, `LEDGER_${kind.toUpperCase()}`, `${kind} ৳${amount} for ${student.email}; balance ৳${balance} → ৳${newBalance}`, student.id);
-  return json({ entry: { id: entryId, kind, amount }, balance: newBalance }, 201);
+    .bind(entryId, student.id, payload.amount, note || payload.kind, payload.kind, payload.method,
+      payload.note, user.id, payload.correctsId, new Date().toISOString()).run();
+  const newBalance = balance - (payload.kind === 'refund' ? -payload.amount : payload.amount);
+  await logAction(env, user, `LEDGER_${payload.kind.toUpperCase()}`,
+    `${payload.kind} ৳${payload.amount} for ${student.email}; balance ৳${balance} → ৳${newBalance}`, student.id);
+  const response: LedgerEntryCreatedResponse = { entry: { id: entryId, kind: payload.kind, amount: payload.amount }, balance: newBalance };
+  return json(response, 201);
 }
 
 // Collected in a date range, plus who owes what right now (for the desk and Money page).
-export async function summary({ env }, user, params, url) {
+export async function summary({ env }: ApiContext, user: UserRecord, params: Record<string, string>, url: URL): Promise<Response> {
   const today = centerToday(env.CENTER_TZ);
   const from = isIsoDate(url.searchParams.get('from')) ? url.searchParams.get('from') : `${today.slice(0, 7)}-01`;
   const to = isIsoDate(url.searchParams.get('to')) ? url.searchParams.get('to') : today;
-  const collected = await env.DB.prepare(`
+  const collected: unknown = await env.DB.prepare(`
     SELECT COALESCE(SUM(${PAID_CASE}), 0) AS total
     FROM payments p LEFT JOIN payments o ON o.id = p.corrects_id WHERE substr(p.date, 1, 10) BETWEEN ? AND ?`).bind(from, to).first();
 
-  const { results: students } = await env.DB.prepare(`${USER_SELECT} WHERE role = 'student' AND status != 'suspended'`).all();
-  const { results: plans } = await env.DB.prepare('SELECT id, user_id, amount, due_date FROM installments ORDER BY due_date').all();
-  const byStudent = new Map();
+  const { results: studentResults } = await env.DB.prepare(`${USER_SELECT} WHERE role = 'student' AND status != 'suspended'`).all();
+  const students = studentResults.map(value => {
+    if (!isUserRecord(value)) throw new TypeError('Invalid user record from database.');
+    return value;
+  });
+  const { results: planResults } = await env.DB.prepare('SELECT id, user_id, amount, due_date FROM installments ORDER BY due_date').all();
+  const plans = planResults.filter(isPlanRow);
+  const byStudent = new Map<string, Installment[]>();
   for (const p of plans) {
     if (!byStudent.has(p.user_id)) byStudent.set(p.user_id, []);
-    byStudent.get(p.user_id).push({ id: p.id, amount: p.amount, dueDate: p.due_date });
+    byStudent.get(p.user_id)?.push({ id: p.id, amount: p.amount, dueDate: p.due_date, description: '' });
   }
   const soon = new Date(Date.parse(today) + 7 * 864e5).toISOString().slice(0, 10);
   let outstanding = 0;
   const owing = [];
   for (const s of students) {
-    const balance = (s.fees_charged || 0) - s.ledger_credited;
+    const credited = s.ledger_credited ?? 0;
+    const balance = (s.fees_charged || 0) - credited;
     if (balance <= 0) continue;
     outstanding += balance;
-    const next = allocateInstallments(byStudent.get(s.id) || [], s.ledger_credited, today).find(i => i.status !== 'paid');
+    const next = allocateInstallments(byStudent.get(s.id) || [], credited, today).find(i => i.status !== 'paid');
     owing.push({
       studentId: s.id,
       name: `${s.first_name} ${s.last_name}`,
@@ -167,5 +240,6 @@ export async function summary({ env }, user, params, url) {
     });
   }
   owing.sort((a, b) => Number(b.overdue) - Number(a.overdue) || (a.nextDueDate || '9').localeCompare(b.nextDueDate || '9') || b.balance - a.balance);
-  return json({ from, to, collected: collected.total, outstanding, owing });
+  const collectedTotal = isJsonObject(collected) && typeof collected.total === 'number' ? collected.total : 0;
+  return json({ from, to, collected: collectedTotal, outstanding, owing });
 }
