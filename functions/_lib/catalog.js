@@ -1,4 +1,4 @@
-import { COURSES } from '../../public/data/courses.js';
+import { COURSES } from '../../src/data/courses.js';
 
 export { COURSES };
 

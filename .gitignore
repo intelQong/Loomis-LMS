@@ -4,3 +4,6 @@ node_modules/
 .worktrees/
 .DS_Store
 npm-debug.log*
+/public/js/
+/public/data/*.js
+/public/sw.js

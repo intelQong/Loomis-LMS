@@ -8,6 +8,11 @@
     "check": "npm run check:js && npm run check:sql && npm run check:html && npm test",
     "test": "for f in scripts/test-*.mjs; do node --disable-warning=ExperimentalWarning \"$f\" || exit 1; done",
     "test:e2e": "node scripts/e2e.mjs",
+    "types:cloudflare": "wrangler types --config wrangler.toml",
+    "check:types": "tsc --noEmit --project tsconfig.json",
+    "check:browser": "tsc --noEmit --project tsconfig.browser.json",
+    "compile:browser": "tsc --project tsconfig.browser.json --noEmit false",
+    "build": "node scripts/build.mjs",
     "check:js": "for f in $(git ls-files \"functions/*.js\" \"public/*.js\" \"scripts/*.mjs\"); do node --check \"$f\" || exit 1; done",
     "check:sql": "node --disable-warning=ExperimentalWarning scripts/check-sql.mjs",
     "check:html": "node scripts/check-html.mjs",
@@ -18,6 +23,9 @@
     "d1:migrate:remote": "wrangler d1 migrations apply loomis_lms --remote"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
     "wrangler": "^4.40.0"
   },
   "engines": {
