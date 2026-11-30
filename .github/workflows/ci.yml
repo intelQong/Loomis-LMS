@@ -18,8 +18,14 @@ jobs:
         with:
           node-version: 20
 
+      - name: Install dependencies
+        run: npm ci
+
       - name: Install SQLite
         run: sudo apt-get update && sudo apt-get install -y sqlite3
+
+      - name: Build browser assets
+        run: npm run build
 
       - name: Run checks
         run: npm run check
