@@ -225,7 +225,10 @@ export async function addLedgerEntry({ request, env }: ApiContext, user: UserRec
   const results = await env.DB.batch([
     insertStatement,
     auditStatement(env, user, `LEDGER_${payload.kind.toUpperCase()}`,
-      `${payload.kind} ৳${payload.amount} for ${student.email}; balance ৳${balance} → ৳${newBalance}`, student.id)
+      `${payload.kind} ৳${payload.amount} for ${student.email}; balance ৳${balance} → ৳${newBalance}`, student.id, {
+        sql: 'EXISTS (SELECT 1 FROM payments WHERE id = ? AND user_id = ?)',
+        values: [entryId, student.id]
+      })
   ]);
   const insertedRows = Number(results[0]?.meta.changes);
   if (insertedRows !== 1) {

@@ -20,7 +20,7 @@ assert.deepEqual(allocateInstallments([], 0, '2026-10-07'), []);
 assert.equal(allocateInstallments(plan, 3500, '2026-10-07')[1].remaining, 2500, 'partially paid installment reports what is left');
 
 // API
-const { as } = await setup();
+const { as, raw } = await setup();
 const admin = await as('boss@t.test', 'admin');
 const faculty = await as('fac@t.test', 'faculty');
 const student = await as('stu@t.test');
@@ -93,6 +93,10 @@ assert.equal(paymentAttempts.find(response => response.status === 400)?.body.fie
   'a payment rejected by the concurrent cap identifies the amount field');
 assert.equal((await admin.call('GET', `/api/students/${paymentRace.user.id}`)).body.student.balance, 1000,
   'concurrent payments leave the correct balance');
+assert.equal(Number(raw.prepare("SELECT COUNT(*) AS count FROM payments WHERE user_id = ? AND kind = 'payment'")
+  .get(paymentRace.user.id)?.count), 3, 'rejected concurrent payments do not create ledger rows');
+assert.equal(Number(raw.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE target_id = ? AND action = 'LEDGER_PAYMENT'")
+  .get(paymentRace.user.id)?.count), 3, 'rejected concurrent payments do not create audit rows');
 
 const refundRace = await as('refund-race@t.test');
 const payment = await admin.call('POST', `/api/students/${refundRace.user.id}/ledger`, { kind: 'payment', amount: 5000 });
@@ -109,5 +113,9 @@ assert.equal(refundAttempts.find(response => response.status === 400)?.body.fiel
   'a refund rejected by the concurrent cap identifies the amount field');
 assert.equal((await admin.call('GET', `/api/students/${refundRace.user.id}`)).body.student.balance, 5500,
   'refunds use the correction-aware paid cap and leave the correct balance');
+assert.equal(Number(raw.prepare("SELECT COUNT(*) AS count FROM payments WHERE user_id = ? AND kind = 'refund'")
+  .get(refundRace.user.id)?.count), 1, 'rejected concurrent refunds do not create ledger rows');
+assert.equal(Number(raw.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE target_id = ? AND action = 'LEDGER_REFUND'")
+  .get(refundRace.user.id)?.count), 1, 'rejected concurrent refunds do not create audit rows');
 
 console.log('money ok');

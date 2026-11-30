@@ -109,8 +109,13 @@ export function auditStatement(
   actor: UserRecord | null,
   action: string,
   details: string,
-  targetId: string | null = null
+  targetId: string | null = null,
+  condition?: { sql: string; values: unknown[] }
 ): D1PreparedStatement {
-  return env.DB.prepare('INSERT INTO audit_logs (id, user_id, admin_email, action, details, target_id) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), actor ? actor.id : 'system', actor ? actor.email : 'System', action, details, targetId);
+  const sql = condition
+    ? 'INSERT INTO audit_logs (id, user_id, admin_email, action, details, target_id) SELECT ?, ?, ?, ?, ?, ? WHERE ' + condition.sql
+    : 'INSERT INTO audit_logs (id, user_id, admin_email, action, details, target_id) VALUES (?, ?, ?, ?, ?, ?)';
+  return env.DB.prepare(sql)
+    .bind(crypto.randomUUID(), actor ? actor.id : 'system', actor ? actor.email : 'System', action, details, targetId,
+      ...(condition?.values ?? []));
 }
