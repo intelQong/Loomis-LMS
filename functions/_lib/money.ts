@@ -1,7 +1,7 @@
 // Fees: the payment ledger and installment plans.
 import { json, httpError, readJson, required, oneOf, isIsoDate, positiveInt, text, auditStatement } from './http.js';
 import { loadStudentFor } from './students.js';
-import { USER_SELECT, PAID_CASE } from './users.js';
+import { USER_SELECT, PAID_CASE, findUser } from './users.js';
 import { centerToday } from './time.js';
 import {
   isJsonObject,
@@ -191,15 +191,62 @@ export async function addLedgerEntry({ request, env }: ApiContext, user: UserRec
   };
   const entryId = crypto.randomUUID();
   const newBalance = balance - (payload.kind === 'refund' ? -payload.amount : payload.amount);
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO payments (id, user_id, amount, description, status, kind, method, note, recorded_by, corrects_id, date)
-      VALUES (?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?)`)
-      .bind(entryId, student.id, payload.amount, note || payload.kind, payload.kind, payload.method,
-        payload.note, user.id, payload.correctsId, new Date().toISOString()),
+  const insertValues = [
+    entryId, student.id, payload.amount, note || payload.kind, payload.kind, payload.method,
+    payload.note, user.id, payload.correctsId, new Date().toISOString()
+  ];
+  const insertSql = `INSERT INTO payments (id, user_id, amount, description, status, kind, method, note, recorded_by, corrects_id, date)`;
+  const insertStatement = payload.kind === 'payment' || payload.kind === 'discount'
+    ? env.DB.prepare(`${insertSql}
+      SELECT ?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM users
+        WHERE users.id = ?
+          AND ? <= COALESCE(users.fees_charged, 0) - COALESCE((
+            SELECT SUM(CASE WHEN p.kind = 'refund' THEN -p.amount ELSE p.amount END)
+            FROM payments p LEFT JOIN payments o ON o.id = p.corrects_id
+            WHERE p.user_id = users.id
+          ), 0)
+      )`).bind(...insertValues, student.id, payload.amount)
+    : payload.kind === 'refund'
+      ? env.DB.prepare(`${insertSql}
+        SELECT ?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM users
+          WHERE users.id = ?
+            AND ? <= COALESCE((
+              SELECT SUM(${PAID_CASE})
+              FROM payments p LEFT JOIN payments o ON o.id = p.corrects_id
+              WHERE p.user_id = users.id
+            ), 0)
+        )`).bind(...insertValues, student.id, payload.amount)
+      : env.DB.prepare(`${insertSql}
+        VALUES (?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?)`).bind(...insertValues);
+  const results = await env.DB.batch([
+    insertStatement,
     auditStatement(env, user, `LEDGER_${payload.kind.toUpperCase()}`,
       `${payload.kind} ৳${payload.amount} for ${student.email}; balance ৳${balance} → ৳${newBalance}`, student.id)
   ]);
-  const response: LedgerEntryCreatedResponse = { entry: { id: entryId, kind: payload.kind, amount: payload.amount }, balance: newBalance };
+  const insertedRows = Number(results[0]?.meta.changes);
+  if (insertedRows !== 1) {
+    if (insertedRows !== 0 || payload.kind === 'correction') {
+      throw new Error('Ledger entry was not inserted.');
+    }
+    const currentStudent = await findUser(env, student.id);
+    if (!currentStudent) throw new TypeError('Student was not found after ledger insert.');
+    const currentBalance = (currentStudent.fees_charged || 0) - (currentStudent.ledger_credited ?? 0);
+    if (payload.kind === 'refund') {
+      const currentPaid = currentStudent.ledger_paid ?? 0;
+      throw httpError(`Refund exceeds amount paid (৳${currentPaid.toLocaleString('en-US')}).`, 400, 'amount');
+    }
+    throw httpError(`Amount exceeds balance due (৳${currentBalance.toLocaleString('en-US')}).`, 400, 'amount');
+  }
+  const updatedStudent = await findUser(env, student.id);
+  if (!updatedStudent) throw new TypeError('Student was not found after ledger insert.');
+  const response: LedgerEntryCreatedResponse = {
+    entry: { id: entryId, kind: payload.kind, amount: payload.amount },
+    balance: (updatedStudent.fees_charged || 0) - (updatedStudent.ledger_credited ?? 0)
+  };
   return json(response, 201);
 }
 

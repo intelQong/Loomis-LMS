@@ -82,4 +82,32 @@ assert.equal(fixed.balance, 7000 - 3000 - 600 - 100);
 assert.equal((await fixLedger({ kind: 'refund', amount: 3500 })).status, 400, 'refund cap uses corrected paid');
 const after = (await admin.call('GET', '/api/money/summary?from=2000-01-01&to=2099-12-31')).body;
 assert.equal(after.collected, 2000 + 3000, 'collected counts the corrected payment');
+
+const paymentRace = await as('payment-race@t.test');
+const paymentAttempts = await Promise.all(Array.from({ length: 4 }, () =>
+  admin.call('POST', `/api/students/${paymentRace.user.id}/ledger`, { kind: 'payment', amount: 2000 })
+));
+const paymentStatuses = paymentAttempts.map(response => response.status).sort();
+assert.deepEqual(paymentStatuses, [201, 201, 201, 400], 'concurrent payments cannot exceed the balance cap');
+assert.equal(paymentAttempts.find(response => response.status === 400)?.body.field, 'amount',
+  'a payment rejected by the concurrent cap identifies the amount field');
+assert.equal((await admin.call('GET', `/api/students/${paymentRace.user.id}`)).body.student.balance, 1000,
+  'concurrent payments leave the correct balance');
+
+const refundRace = await as('refund-race@t.test');
+const payment = await admin.call('POST', `/api/students/${refundRace.user.id}/ledger`, { kind: 'payment', amount: 5000 });
+assert.equal(payment.status, 201);
+await admin.call('POST', `/api/students/${refundRace.user.id}/ledger`, {
+  kind: 'correction', amount: -1000, note: 'corrected payment', correctsId: payment.body.entry.id
+});
+const refundAttempts = await Promise.all(Array.from({ length: 4 }, () =>
+  admin.call('POST', `/api/students/${refundRace.user.id}/ledger`, { kind: 'refund', amount: 2500 })
+));
+const refundStatuses = refundAttempts.map(response => response.status).sort();
+assert.deepEqual(refundStatuses, [201, 400, 400, 400], 'concurrent refunds cannot exceed corrected paid total');
+assert.equal(refundAttempts.find(response => response.status === 400)?.body.field, 'amount',
+  'a refund rejected by the concurrent cap identifies the amount field');
+assert.equal((await admin.call('GET', `/api/students/${refundRace.user.id}`)).body.student.balance, 5500,
+  'refunds use the correction-aware paid cap and leave the correct balance');
+
 console.log('money ok');
