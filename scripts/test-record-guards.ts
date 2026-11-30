@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { assertRateLimit } from '../functions/_lib/auth.js';
 import { isUserRecord } from '../functions/_lib/model.js';
 import type { AppEnv } from '../functions/_lib/model.js';
+import { createDb, type TestDatabase } from './lib/d1.js';
 import { setup } from './lib/fixtures.js';
-import type { TestDatabase } from './lib/d1.js';
 
 const userRecord: Record<string, unknown> = {
   id: 'user-1',
@@ -37,33 +37,54 @@ for (const field of [
   assert.equal(isUserRecord(missingField), false, `${field} is required even when nullable`);
 }
 
-function rateLimitEnv(row: unknown): { writes: string[]; env: AppEnv } {
-  const writes: string[] = [];
-  return {
-    writes,
-    env: {
-      DB: {
-        prepare(sql: string) {
-          if (sql.startsWith('SELECT count, reset_at')) {
-            return { bind: () => ({ first: async () => row }) };
-          }
-          return { bind: () => ({ run: async () => writes.push(sql) }) };
-        }
-      } as unknown as AppEnv['DB']
-    } as AppEnv
-  };
-}
+const { DB: rateDb, raw: rawRateDb } = createDb();
+const rateStatements: string[] = [];
+const rateEnv = {
+  DB: {
+    prepare(sql: string) {
+      rateStatements.push(sql);
+      return rateDb.prepare(sql);
+    }
+  }
+} as unknown as AppEnv;
+const limit = { max: 2, windowSeconds: 60 };
+const readRateLimit = (key: string) => rawRateDb.prepare('SELECT count, reset_at FROM rate_limits WHERE key = ?').get(key) as {
+  count: number | string;
+  reset_at: number | string;
+} | undefined;
 
-const malformedLimit = rateLimitEnv({ count: 'not-a-count', reset_at: Date.now() + 60_000 });
+await assertRateLimit(rateEnv, 'atomic', limit);
+assert.equal(readRateLimit('atomic')?.count, 1, 'the first attempt creates a count of one');
+await assertRateLimit(rateEnv, 'atomic', limit);
+assert.equal(readRateLimit('atomic')?.count, 2, 'active-window attempts increment the count');
+
+rawRateDb.prepare('UPDATE rate_limits SET count = 9, reset_at = ? WHERE key = ?').run(Date.now() - 1, 'atomic');
+await assertRateLimit(rateEnv, 'atomic', limit);
+assert.equal(readRateLimit('atomic')?.count, 1, 'expired windows reset the count');
+assert.ok(Number(readRateLimit('atomic')?.reset_at) > Date.now(), 'expired windows get a fresh reset time');
+await assertRateLimit(rateEnv, 'atomic', limit);
+assert.equal(readRateLimit('atomic')?.count, 2);
 await assert.rejects(
-  assertRateLimit(malformedLimit.env, 'malformed', { max: 5, windowSeconds: 60 }),
+  assertRateLimit(rateEnv, 'atomic', limit),
   error => typeof error === 'object' && error !== null && 'status' in error && error.status === 429
 );
-assert.deepEqual(malformedLimit.writes, [], 'malformed counters must not be reset or incremented');
+assert.equal(readRateLimit('atomic')?.count, 3, 'the first over-limit attempt is counted before rejection');
+assert.equal(rateStatements.length, 5, 'each attempt uses exactly one database statement');
+assert.ok(rateStatements.every(sql => /INSERT INTO rate_limits[\s\S]*ON CONFLICT[\s\S]*RETURNING count, reset_at/i.test(sql)),
+  'each attempt uses one upsert that returns the updated counter');
 
-const validLimit = rateLimitEnv({ count: '2', reset_at: String(Date.now() + 60_000) });
-await assert.doesNotReject(assertRateLimit(validLimit.env, 'valid', { max: 5, windowSeconds: 60 }));
-assert.equal(validLimit.writes.length, 1, 'valid numeric-string counters retain normal increment behavior');
+rawRateDb.prepare('INSERT INTO rate_limits (key, count, reset_at) VALUES (?, ?, ?)').run('malformed-count', 'bad', Date.now() + 60_000);
+await assert.rejects(
+  assertRateLimit(rateEnv, 'malformed-count', limit),
+  error => typeof error === 'object' && error !== null && 'status' in error && error.status === 429
+);
+assert.equal(readRateLimit('malformed-count')?.count, 'bad', 'malformed counts remain untouched and fail closed');
+rawRateDb.prepare('INSERT INTO rate_limits (key, count, reset_at) VALUES (?, ?, ?)').run('malformed-reset', 1, 'bad');
+await assert.rejects(
+  assertRateLimit(rateEnv, 'malformed-reset', limit),
+  error => typeof error === 'object' && error !== null && 'status' in error && error.status === 429
+);
+assert.equal(readRateLimit('malformed-reset')?.reset_at, 'bad', 'malformed reset times remain untouched and fail closed');
 
 const { env, as } = await setup();
 const admin = await as('boss@t.test', 'admin');

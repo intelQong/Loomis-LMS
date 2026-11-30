@@ -54,14 +54,17 @@ export async function requireUser({ request, env }: ApiContext): Promise<UserRec
 
 export async function assertRateLimit(env: AppEnv, key: string, limit: RateLimit): Promise<void> {
   const now = Date.now();
-  const row: unknown = await env.DB.prepare('SELECT count, reset_at FROM rate_limits WHERE key = ?').bind(key).first();
-  if (row === null) {
-    await env.DB.prepare('INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = 1, reset_at = excluded.reset_at')
-      .bind(key, now + limit.windowSeconds * 1000)
-      .run();
-    return;
-  }
-
+  const row: unknown = await env.DB.prepare(`
+    INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
+    ON CONFLICT(key) DO UPDATE SET
+      count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+      reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+    WHERE typeof(rate_limits.count) = 'integer'
+      AND rate_limits.count BETWEEN 0 AND 9007199254740991
+      AND typeof(rate_limits.reset_at) = 'integer'
+      AND rate_limits.reset_at BETWEEN -9007199254740991 AND 9007199254740991
+    RETURNING count, reset_at
+  `).bind(key, now + limit.windowSeconds * 1000, now, now).first();
   const rateRow = isJsonObject(row) ? {
     count: finiteNumber(row.count),
     resetAt: finiteNumber(row.reset_at)
@@ -70,14 +73,7 @@ export async function assertRateLimit(env: AppEnv, key: string, limit: RateLimit
     || rateRow.resetAt === null || !Number.isSafeInteger(rateRow.resetAt)) {
     throw httpError('Too many attempts. Please wait and try again.', 429);
   }
-  if (rateRow.resetAt <= now) {
-    await env.DB.prepare('INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = 1, reset_at = excluded.reset_at')
-      .bind(key, now + limit.windowSeconds * 1000)
-      .run();
-    return;
-  }
-  if (rateRow.count >= limit.max) throw httpError('Too many attempts. Please wait and try again.', 429);
-  await env.DB.prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?').bind(key).run();
+  if (rateRow.count > limit.max) throw httpError('Too many attempts. Please wait and try again.', 429);
 }
 
 function finiteNumber(value: unknown): number | null {
