@@ -1,19 +1,23 @@
-// Every API route declares who may call it, and the dispatcher enforces it. Run: node scripts/test-routes.mjs
+// Every API route declares who may call it, and the dispatcher enforces it. Run: tsx scripts/test-routes.ts
 import assert from 'node:assert/strict';
 import { ROUTES, match } from '../functions/_lib/routes.js';
 import { onRequest } from '../functions/api/[[path]].js';
-import { createDb, client } from './lib/d1.mjs';
+import { createDb, client } from './lib/d1.js';
 
 for (const [method, pattern, handler, roles] of ROUTES) {
   assert.equal(typeof handler, 'function', `${method} ${pattern} has a handler`);
-  assert.ok(['public', 'any', 'super'].includes(roles) || (Array.isArray(roles) && roles.length > 0), `${method} ${pattern} declares roles`);
+  assert.ok(typeof roles === 'string' ? ['public', 'any', 'super'].includes(roles) : roles.length > 0, `${method} ${pattern} declares roles`);
 }
 const seen = new Set(ROUTES.map(([m, p]) => `${m} ${p}`));
 assert.equal(seen.size, ROUTES.length, 'no duplicate routes');
 
-assert.deepEqual(match('PATCH', ['students', 'abc']).params, { id: 'abc' });
+const studentRoute = match('PATCH', ['students', 'abc']);
+assert.ok(studentRoute);
+assert.deepEqual(studentRoute.params, { id: 'abc' });
 assert.equal(match('DELETE', ['students']), null);
-assert.equal(match('GET', ['admin', 'users']).roles, 'super');
+const adminRoute = match('GET', ['admin', 'users']);
+assert.ok(adminRoute);
+assert.equal(adminRoute.roles, 'super');
 assert.equal(match('GET', ['students', 'abc', 'nope']), null);
 
 // Dispatcher: unknown route 404, no session 401, wrong role 403.

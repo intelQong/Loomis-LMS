@@ -1,6 +1,7 @@
 // Attendance: center-date saving, today's classes, absence alerts, faculty scope.
 import assert from 'node:assert/strict';
-import { setup } from './lib/fixtures.mjs';
+import { setup } from './lib/fixtures.js';
+import type { TestClient } from './lib/d1.js';
 import { centerToday, centerWeekday, daysAgo } from '../functions/_lib/time.js';
 
 const { DB, as } = await setup();
@@ -22,7 +23,8 @@ assert.equal(r.body.classes.length, 1, 'faculty sees only their own classes');
 assert.deepEqual(r.body.classes[0], { courseId: 'ielts-regular', classTime: '5:00 PM', studentIds: [mine.user.id], marked: false });
 assert.equal((await admin.call('GET', '/api/attendance/today')).body.classes.length, 2);
 
-const mark = (c, id, date = today) => c.call('POST', '/api/attendance', { records: [{ studentId: id, date, courseId: 'ielts-regular', status: 'present' }] });
+const mark = (c: TestClient, id: string, date = today) =>
+  c.call('POST', '/api/attendance', { records: [{ studentId: id, date, courseId: 'ielts-regular', status: 'present' }] });
 assert.equal((await mark(faculty, mine.user.id)).status, 200);
 assert.equal((await mark(faculty, notMine.user.id)).status, 403);
 assert.equal((await mark(faculty, mine.user.id, daysAgo(today, 1))).status, 400, 'only today');
@@ -35,7 +37,7 @@ for (const n of [1, 3, 5]) {
 await DB.prepare("INSERT INTO attendance_records (id, student_id, marked_by, date, course_id, status) VALUES ('old', ?, 'x', ?, 'ielts-regular', 'absent')")
   .bind(notMine.user.id, daysAgo(today, 20)).run();
 r = await faculty.call('GET', '/api/attendance/alerts');
-assert.deepEqual(r.body.alerts.map(a => [a.studentId, a.absences]), [[mine.user.id, 3]]);
+assert.deepEqual(r.body.alerts.map((alert: { studentId: string; absences: number }) => [alert.studentId, alert.absences]), [[mine.user.id, 3]]);
 assert.equal((await other.call('GET', '/api/attendance/alerts')).body.alerts.length, 0, 'other faculty sees none; old absences ignored');
 assert.equal((await mine.call('GET', '/api/attendance/alerts')).status, 403);
 // Per-student history for staff (scoped like everything else).

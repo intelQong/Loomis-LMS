@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { assertRateLimit } from '../functions/_lib/auth.js';
 import { isUserRecord } from '../functions/_lib/model.js';
-import { setup } from './lib/fixtures.mjs';
+import type { AppEnv } from '../functions/_lib/model.js';
+import { setup } from './lib/fixtures.js';
+import type { TestDatabase } from './lib/d1.js';
 
-const userRecord = {
+const userRecord: Record<string, unknown> = {
   id: 'user-1',
   first_name: 'Test',
   last_name: 'User',
@@ -35,27 +37,27 @@ for (const field of [
   assert.equal(isUserRecord(missingField), false, `${field} is required even when nullable`);
 }
 
-function rateLimitEnv(row) {
-  const writes = [];
+function rateLimitEnv(row: unknown): { writes: string[]; env: AppEnv } {
+  const writes: string[] = [];
   return {
     writes,
     env: {
       DB: {
-        prepare(sql) {
+        prepare(sql: string) {
           if (sql.startsWith('SELECT count, reset_at')) {
             return { bind: () => ({ first: async () => row }) };
           }
           return { bind: () => ({ run: async () => writes.push(sql) }) };
         }
-      }
-    }
+      } as unknown as AppEnv['DB']
+    } as AppEnv
   };
 }
 
 const malformedLimit = rateLimitEnv({ count: 'not-a-count', reset_at: Date.now() + 60_000 });
 await assert.rejects(
   assertRateLimit(malformedLimit.env, 'malformed', { max: 5, windowSeconds: 60 }),
-  error => error?.status === 429
+  error => typeof error === 'object' && error !== null && 'status' in error && error.status === 429
 );
 assert.deepEqual(malformedLimit.writes, [], 'malformed counters must not be reset or incremented');
 
@@ -66,7 +68,7 @@ assert.equal(validLimit.writes.length, 1, 'valid numeric-string counters retain 
 const { env, as } = await setup();
 const admin = await as('boss@t.test', 'admin');
 const originalDb = env.DB;
-const cases = [
+const cases: Array<{ endpoint: string; matches: (sql: string) => boolean; row: Record<string, unknown> }> = [
   {
     endpoint: '/api/attendance/alerts',
     matches: sql => sql.includes('COUNT(*) AS absences'),
@@ -89,14 +91,14 @@ console.error = () => {};
 try {
   for (const testCase of cases) {
     env.DB = {
-      prepare(sql) {
+      prepare(sql: string) {
         if (testCase.matches(sql)) {
           return { bind: () => ({ all: async () => ({ results: [testCase.row] }) }) };
         }
         return originalDb.prepare(sql);
       },
-      batch: (...statements) => originalDb.batch(...statements)
-    };
+      batch: (statements: Parameters<TestDatabase['batch']>[0]) => originalDb.batch(statements)
+    } as unknown as TestDatabase;
     const response = await admin.call('GET', testCase.endpoint);
     assert.equal(response.status, 500, `${testCase.endpoint} rejects malformed database rows`);
     assert.deepEqual(response.body, { error: 'Server error. Please try again.' });

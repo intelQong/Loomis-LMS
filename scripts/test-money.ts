@@ -1,7 +1,7 @@
-// Ledger arithmetic, installment status, and the ledger API rules. Run: node scripts/test-money.mjs
+// Ledger arithmetic, installment status, and the ledger API rules. Run: tsx scripts/test-money.ts
 import assert from 'node:assert/strict';
 import { ledgerCredit, allocateInstallments } from '../functions/_lib/money.js';
-import { setup } from './lib/fixtures.mjs';
+import { setup } from './lib/fixtures.js';
 
 assert.equal(ledgerCredit([
   { kind: 'payment', amount: 3000 }, { kind: 'discount', amount: 500 },
@@ -9,9 +9,9 @@ assert.equal(ledgerCredit([
 ]), 2300);
 
 const plan = [
-  { id: 'a', amount: 3000, dueDate: '2026-09-01' },
-  { id: 'b', amount: 3000, dueDate: '2026-10-01' },
-  { id: 'c', amount: 1000, dueDate: '2026-11-01' }
+  { id: 'a', amount: 3000, dueDate: '2026-09-01', description: '' },
+  { id: 'b', amount: 3000, dueDate: '2026-10-01', description: '' },
+  { id: 'c', amount: 1000, dueDate: '2026-11-01', description: '' }
 ];
 assert.deepEqual(allocateInstallments(plan, 3500, '2026-10-07').map(i => i.status), ['paid', 'overdue', 'due']);
 assert.deepEqual(allocateInstallments(plan, 7000, '2026-10-07').map(i => i.status), ['paid', 'paid', 'paid']);
@@ -25,7 +25,7 @@ const admin = await as('boss@t.test', 'admin');
 const faculty = await as('fac@t.test', 'faculty');
 const student = await as('stu@t.test');
 const sid = student.user.id;
-const ledger = body => admin.call('POST', `/api/students/${sid}/ledger`, body);
+const ledger = (body: Record<string, unknown>) => admin.call('POST', `/api/students/${sid}/ledger`, body);
 const balance = async () => (await admin.call('GET', `/api/students/${sid}`)).body.student.balance;
 
 assert.equal(await balance(), 7000, 'starts at the course fee');
@@ -46,7 +46,7 @@ assert.equal((await ledger({ kind: 'gift', amount: 10 })).status, 400);
 
 const rows = (await admin.call('GET', `/api/students/${sid}/ledger`)).body.entries;
 assert.equal(rows.length, 4);
-assert.deepEqual(rows.map(e => e.balanceAfter), [4000, 3500, 4500, 4700], 'running balance, oldest first');
+assert.deepEqual(rows.map((entry: { balanceAfter: number }) => entry.balanceAfter), [4000, 3500, 4500, 4700], 'running balance, oldest first');
 assert.equal(rows[0].recordedByName, 'boss T');
 
 const me = (await student.call('GET', `/api/students/${sid}/ledger`));
@@ -59,7 +59,7 @@ assert.equal((await student.call('GET', `/api/students/${admin.user.id}/ledger`)
 r = await admin.call('POST', '/api/installments', { userId: sid, installments: [{ amount: 2000, dueDate: '2020-01-01' }, { amount: 5000, dueDate: '2099-01-01' }] });
 assert.equal(r.status, 200);
 const inst = (await student.call('GET', '/api/installments')).body.installments;
-assert.deepEqual(inst.map(i => i.status), ['paid', 'due']);
+assert.deepEqual(inst.map((installment: { status: string }) => installment.status), ['paid', 'due']);
 
 // Money summary
 const s = (await admin.call('GET', '/api/money/summary?from=2000-01-01&to=2099-12-31')).body;
@@ -69,7 +69,7 @@ assert.equal((await faculty.call('GET', '/api/money/summary')).status, 403);
 // A correction that points at a payment adjusts "paid" and "collected"; one that points at a
 // discount adjusts the discount; an unlinked correction is a fee adjustment only.
 const fix = await as('fix@t.test');
-const fixLedger = body => admin.call('POST', `/api/students/${fix.user.id}/ledger`, body);
+const fixLedger = (body: Record<string, unknown>) => admin.call('POST', `/api/students/${fix.user.id}/ledger`, body);
 const wrong = (await fixLedger({ kind: 'payment', amount: 5000 })).body.entry.id;
 await fixLedger({ kind: 'correction', amount: -2000, note: 'typed 5000, received 3000', correctsId: wrong });
 const disc = (await fixLedger({ kind: 'discount', amount: 1000 })).body.entry.id;

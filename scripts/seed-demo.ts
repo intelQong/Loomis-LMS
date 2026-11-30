@@ -1,14 +1,18 @@
 // Fills a LOCAL deployment with a realistic demo center through the public API.
-//   npm run dev  (with SUPER_ADMIN_EMAIL=boss@loomis.test)  then  node scripts/seed-demo.mjs http://127.0.0.1:8788
+//   npm run dev  (with SUPER_ADMIN_EMAIL=boss@loomis.test)  then  npx tsx scripts/seed-demo.ts http://127.0.0.1:8788
 // Never point this at production.
+type ApiObject = Record<string, any>;
+type ApiCaller = (method: string, path: string, body?: unknown) => Promise<ApiObject>;
+type DemoPerson = [string, string, string[], string, string, string];
+
 const BASE = process.argv[2] || 'http://127.0.0.1:8788';
 if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) throw new Error('seed-demo only runs against a local server');
 const PASSWORD = 'password123';
 const SUPER = { firstName: 'Farhana', lastName: 'Akter', email: 'boss@loomis.test' };
 
-function session() {
+function session(): ApiCaller {
   let cookie = '';
-  return async function call(method, path, body) {
+  return async function call(method: string, path: string, body?: unknown): Promise<ApiObject> {
     const res = await fetch(`${BASE}/api/${path}`, {
       method,
       headers: { 'Content-Type': 'application/json', Origin: BASE, ...(cookie ? { Cookie: cookie } : {}) },
@@ -16,9 +20,9 @@ function session() {
     });
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
-    const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${data?.error}`);
-    return data;
+    const data = await res.json().catch(() => null) as ApiObject | null;
+    if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${String(data?.error ?? '')}`);
+    return data ?? {};
   };
 }
 
@@ -29,7 +33,7 @@ const admin = session();
 await admin('POST', 'auth/signup', { ...SUPER, password: PASSWORD, courses: ['ielts-regular'] }).catch(() => {});
 await admin('POST', 'auth/login', { email: SUPER.email, password: PASSWORD });
 
-async function staff(firstName, lastName, email) {
+async function staff(firstName: string, lastName: string, email: string): Promise<string> {
   const { student } = await admin('POST', 'students', { firstName, lastName, email, password: PASSWORD, courses: ['ielts-regular'] });
   await admin('PATCH', `admin/users/${student.id}`, { role: 'faculty' });
   return student.id;
@@ -37,7 +41,7 @@ async function staff(firstName, lastName, email) {
 const nadia = await staff('Nadia', 'Rahman', 'nadia@loomis.test');
 const tanvir = await staff('Tanvir', 'Hossain', 'tanvir@loomis.test');
 
-const people = [
+const people: DemoPerson[] = [
   ['Sara', 'Mahmud', ['ielts-regular'], nadia, [weekday, "Mon", "Wed"].filter((d, i, a) => a.indexOf(d) === i).join(", "), '5:00 PM'],
   ['Arif', 'Chowdhury', ['ielts-regular'], nadia, [weekday, "Mon", "Wed"].filter((d, i, a) => a.indexOf(d) === i).join(", "), '5:00 PM'],
   ['Mitu', 'Begum', ['ielts-regular', 'spoken-english'], nadia, [weekday, "Mon", "Wed"].filter((d, i, a) => a.indexOf(d) === i).join(", "), '5:00 PM'],
@@ -47,7 +51,7 @@ const people = [
   ['Nabila', 'Islam', ['ielts-platinum'], nadia, 'Sat, Mon', '6:30 PM'],
   ['Shuvo', 'Das', ['business-english'], tanvir, 'Fri', '3:00 PM']
 ];
-const ids = {};
+const ids: Record<string, { id: string }> = {};
 for (const [firstName, lastName, courses, faculty, classDays, classTime] of people) {
   const email = `${firstName.toLowerCase()}@loomis.test`;
   const { student } = await admin('POST', 'students', {
@@ -57,7 +61,8 @@ for (const [firstName, lastName, courses, faculty, classDays, classTime] of peop
   ids[firstName] = student;
 }
 
-const pay = (s, amount, method = 'Cash', note = '') => admin('POST', `students/${ids[s].id}/ledger`, { kind: 'payment', amount, method, note });
+const pay = (s: string, amount: number, method = 'Cash', note = '') =>
+  admin('POST', `students/${ids[s].id}/ledger`, { kind: 'payment', amount, method, note });
 await pay('Sara', 3500, 'bKash', 'First installment');
 await admin('POST', 'installments', { userId: ids.Sara.id, installments: [{ dueDate: dhaka(-30), amount: 3500 }, { dueDate: dhaka(5), amount: 3500 }] });
 await pay('Arif', 7000, 'Cash', 'Paid in full');
@@ -89,3 +94,5 @@ await admin('POST', 'calendar', { title: 'Monthly mock test', date: dhaka(3), ty
 await admin('POST', 'calendar', { title: 'Eid holiday', date: dhaka(12), type: 'holiday' });
 
 console.log(`Seeded ${people.length} students, 2 faculty, 2 pending signups. Sign in as ${SUPER.email} / ${PASSWORD} (faculty: nadia@loomis.test, student: sara@loomis.test).`);
+
+export {};

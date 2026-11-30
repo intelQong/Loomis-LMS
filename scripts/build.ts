@@ -9,7 +9,9 @@ const dataDir = path.join(publicDir, 'data');
 const buildDir = path.join(root, '.build/browser');
 const sourceOutput = path.join(buildDir, 'src');
 
-const run = script => execFileSync('npm', ['run', script], { cwd: root, stdio: 'inherit' });
+const run = (script: string): void => {
+  execFileSync('npm', ['run', script], { cwd: root, stdio: 'inherit' });
+};
 
 run('types:cloudflare');
 run('check:types');

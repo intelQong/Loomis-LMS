@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8788';
+const CENTER_TZ = process.env.CENTER_TZ || 'Asia/Dhaka';
+
+type ApiBody = Record<string, any>;
 
 async function waitServerReady(retries = 30) {
   for (let i = 0; i < retries; i++) {
@@ -15,7 +18,7 @@ async function waitServerReady(retries = 30) {
 }
 
 async function runTests() {
-  console.log('⏳ Waiting for Wrangler server to be ready on port 8788...');
+  console.log(`⏳ Waiting for Wrangler server to be ready at ${BASE_URL}...`);
   await waitServerReady();
   console.log('✅ Server is ready! Starting comprehensive verification tests.\n');
 
@@ -65,7 +68,7 @@ async function runTests() {
     })
   });
   assert.equal(loginRes.status, 200, 'Super admin login failed');
-  const loginData = await loginRes.json();
+  const loginData = await loginRes.json() as ApiBody;
   assert.equal(loginData.user.isSuperAdmin, true, 'User should be promoted to Super Admin');
   assert.equal(loginData.user.role, 'admin', 'Role must be admin');
   assert.equal(loginData.user.status, 'active', 'Status must be active');
@@ -82,7 +85,7 @@ async function runTests() {
     headers: { Cookie: sessionCookie, 'Origin': BASE_URL }
   });
   assert.equal(usersRes.status, 200, 'Failed to fetch admin users');
-  const usersData = await usersRes.json();
+  const usersData = await usersRes.json() as ApiBody;
   assert.ok(Array.isArray(usersData.users), 'Users should be an array');
   passed++;
 
@@ -120,8 +123,8 @@ async function runTests() {
     headers: { Cookie: sessionCookie, 'Origin': BASE_URL }
   });
   assert.equal(studentsListRes.status, 200, 'Admin student list failed');
-  const studentsListData = await studentsListRes.json();
-  const createdStudent = studentsListData.students.find(s => s.email === studentEmail);
+  const studentsListData = await studentsListRes.json() as ApiBody;
+  const createdStudent = studentsListData.students.find((student: ApiBody) => student.email === studentEmail);
   assert.ok(createdStudent, 'Created student must appear in admin list');
 
   const approveRes = await fetch(`${BASE_URL}/api/students/${createdStudent.id}`, {
@@ -141,13 +144,15 @@ async function runTests() {
     body: JSON.stringify({ email: studentEmail, password: studentPassword })
   });
   assert.equal(studentLoginRes.status, 200, 'Student login after approval failed');
-  const studentCookie = studentLoginRes.headers.get('set-cookie').split(';')[0];
+  const studentRawCookie = studentLoginRes.headers.get('set-cookie');
+  assert.ok(studentRawCookie && studentRawCookie.includes('loomis_session='), 'Student session cookie must be set');
+  const studentCookie = studentRawCookie.split(';')[0];
   passed++;
   console.log('   Student registration, approval gate, and authentication verified.');
 
   // 5. Announcements, Attendance & Broadcasts
   console.log('\n🔹 5. Testing Announcements, Attendance, and Broadcasts...');
-  const today = new Date().toISOString().split('T')[0];
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: CENTER_TZ }).format(new Date());
 
   // Admin creates announcement
   const adRes = await fetch(`${BASE_URL}/api/announcements`, {
@@ -168,8 +173,8 @@ async function runTests() {
     headers: { Cookie: studentCookie, 'Origin': BASE_URL }
   });
   assert.equal(studentAdRes.status, 200);
-  const studentAdData = await studentAdRes.json();
-  assert.ok(studentAdData.announcements.some(a => a.title === 'Special Mock Test Week'));
+  const studentAdData = await studentAdRes.json() as ApiBody;
+  assert.ok(studentAdData.announcements.some((announcement: ApiBody) => announcement.title === 'Special Mock Test Week'));
   passed++;
 
   // Admin logs attendance
@@ -194,7 +199,7 @@ async function runTests() {
     headers: { Cookie: studentCookie, 'Origin': BASE_URL }
   });
   assert.equal(studentAttendRes.status, 200);
-  const studentAttendData = await studentAttendRes.json();
+  const studentAttendData = await studentAttendRes.json() as ApiBody;
   assert.ok(studentAttendData.attendance.length > 0, 'Student should see attendance record');
   assert.equal(studentAttendData.attendance[0].status, 'present');
   passed++;
@@ -217,8 +222,8 @@ async function runTests() {
     headers: { Cookie: studentCookie, 'Origin': BASE_URL }
   });
   assert.equal(studentNotifRes.status, 200);
-  const studentNotifData = await studentNotifRes.json();
-  assert.ok(studentNotifData.notifications.some(n => n.title === 'Class Schedule Notice'));
+  const studentNotifData = await studentNotifRes.json() as ApiBody;
+  assert.ok(studentNotifData.notifications.some((notification: ApiBody) => notification.title === 'Class Schedule Notice'));
   passed++;
 
   // 6. Password Change & Session Invalidation
@@ -263,31 +268,33 @@ async function runTests() {
 
   // 7. Redesign: ledger, permissions, onboarding, course messages, XSS
   console.log('\n🔹 7. Testing ledger, permissions, onboarding and hostile input...');
-  const call = async (cookie, method, path, body) => {
+  const call = async (cookie: string, method: string, path: string, body?: unknown) => {
     const res = await fetch(`${BASE_URL}/api/${path}`, {
       method,
       headers: { 'Content-Type': 'application/json', Origin: BASE_URL, ...(cookie ? { Cookie: cookie } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body)
     });
     const setCookie = res.headers.get('set-cookie');
-    return { status: res.status, body: await res.json().catch(() => null), cookie: setCookie ? setCookie.split(';')[0] : '' };
+    return { status: res.status, body: await res.json().catch(() => null) as ApiBody, cookie: setCookie ? setCookie.split(';')[0] : '' };
   };
   const stamp = Date.now();
-  const check = (cond, msg) => { assert.ok(cond, msg); passed++; };
+  const check = (cond: unknown, msg: string) => { assert.ok(cond, msg); passed++; };
 
   // Hostile name round-trips as a literal string.
   const xssName = '<img src=x onerror=alert(1)>';
   let r = await call('', 'POST', 'auth/signup', { firstName: xssName, lastName: 'X', email: `xss-${stamp}@example.com`, password: 'password123', courses: ['ielts-regular'] });
   check(r.status === 200, 'XSS-named signup accepted as data');
   r = await call(sessionCookie, 'GET', 'students');
-  const xssStudent = r.body.students.find(s => s.email === `xss-${stamp}@example.com`);
+  const xssStudent = r.body.students.find((student: ApiBody) => student.email === `xss-${stamp}@example.com`);
   check(xssStudent.firstName === xssName, 'XSS name is returned verbatim, not sanitized into markup');
 
   // One-step approval with a 3-part plan.
   r = await call(sessionCookie, 'POST', `students/${xssStudent.id}/approve`, { courses: ['ielts-regular'], classDays: 'Sat, Mon', classTime: '5:00 PM', installments: { count: 3, firstDue: '2099-01-01' } });
   check(r.status === 200 && r.body.student.status === 'active', 'approve activates the student');
   r = await call(sessionCookie, 'GET', `installments?userId=${xssStudent.id}`);
-  check(r.body.installments.length === 3 && r.body.installments.reduce((a, i) => a + i.amount, 0) === 7000, 'plan splits the full fee');
+  check(r.body.installments.length === 3 && r.body.installments.reduce(
+    (total: number, installment: ApiBody) => total + installment.amount, 0
+  ) === 7000, 'plan splits the full fee');
 
   // Duplicate email on admin create → 409.
   r = await call(sessionCookie, 'POST', 'students', { firstName: 'Dup', lastName: 'Licate', email: `xss-${stamp}@example.com`, password: 'password123', courses: ['ielts-regular'] });
@@ -309,7 +316,7 @@ async function runTests() {
   const fac = await call('', 'POST', 'auth/login', { email: `fac-${stamp}@example.com`, password: 'password123' });
   check(fac.status === 200, 'promoted faculty can sign in');
   check((await call(fac.cookie, 'GET', `students/${xssStudent.id}/ledger`)).status === 403, 'faculty blocked from another teacher\'s student ledger');
-  check((await call(fac.cookie, 'POST', 'attendance', { records: [{ studentId: xssStudent.id, date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), status: 'present' }] })).status === 403, 'faculty blocked from marking another teacher\'s student');
+  check((await call(fac.cookie, 'POST', 'attendance', { records: [{ studentId: xssStudent.id, date: new Intl.DateTimeFormat('en-CA', { timeZone: CENTER_TZ }).format(new Date()), status: 'present' }] })).status === 403, 'faculty blocked from marking another teacher\'s student');
   check((await call(fac.cookie, 'POST', `students/${xssStudent.id}/ledger`, { kind: 'payment', amount: 1 })).status === 403, 'faculty cannot record payments');
 
   // Course-targeted message reaches enrolled students only.
@@ -317,7 +324,7 @@ async function runTests() {
   check(r.status === 201, 'course message sent');
   const xssLogin = await call('', 'POST', 'auth/login', { email: `xss-${stamp}@example.com`, password: 'password123' });
   r = await call(xssLogin.cookie, 'GET', 'notifications');
-  check(!r.body.notifications.some(n => n.title === `PTE only ${stamp}`), 'IELTS student does not see a PTE message');
+  check(!r.body.notifications.some((notification: ApiBody) => notification.title === `PTE only ${stamp}`), 'IELTS student does not see a PTE message');
 
   // Hostile URLs refused server-side.
   r = await call(sessionCookie, 'POST', 'services', { name: 'Bad', url: 'javascript:alert(1)' });

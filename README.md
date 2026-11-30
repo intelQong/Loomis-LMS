@@ -67,27 +67,27 @@ Loomis LMS runs the daily operations of an ELT / test-prep center (IELTS, PTE, s
 ## Architecture
 
 ```
-Browser (static ES modules, no build)            Cloudflare Pages Function            D1 (SQLite)
+Browser (static ES modules compiled from TypeScript) Cloudflare Pages Function         D1 (SQLite)
 ┌────────────────────────────────────┐   fetch   ┌──────────────────────────────┐    ┌──────────────┐
-│ public/index.html  → js/pages/login │ ───────▶ │ functions/api/[[path]].js     │ ─▶ │ users        │
+│ public/index.html  → js/pages/login │ ───────▶ │ functions/api/[[path]].ts     │ ─▶ │ users        │
 │ admin-dashboard    → js/admin/*     │  /api/*   │   same-origin check           │    │ sessions     │
-│ student-dashboard  → js/student/*   │ ◀─────── │   match route (routes.js)     │    │ payments ◀── ledger
+│ student-dashboard  → js/student/*   │ ◀─────── │   match route (routes.ts)     │    │ payments ◀── ledger
 │ js/core: dom · api · ui · shell     │   JSON    │   enforce role, then handler  │    │ installments │
-│ data/courses.js  (shared with API)  │           │ functions/_lib/* modules      │    │ attendance…  │
+│ src/data/courses.ts (shared source) │           │ functions/_lib/* modules      │    │ attendance…  │
 └────────────────────────────────────┘           └──────────────────────────────┘    └──────────────┘
 ```
 
 - **Only `public/` is served.** Function source, migrations, scripts and local secrets (`.dev.vars`) are never published.
-- **Routing and permissions live in one table** — [`functions/_lib/routes.js`](functions/_lib/routes.js). Each entry is `[method, pattern, handler, roles]`; the dispatcher rejects the request before the handler runs if the caller's role isn't listed. Handlers additionally enforce row ownership (a teacher can only touch their own students; a student only themselves). A unit test fails if any route lacks a role declaration.
+- **Routing and permissions live in one table** — [`functions/_lib/routes.ts`](functions/_lib/routes.ts). Each entry is `[method, pattern, handler, roles]`; the dispatcher rejects the request before the handler runs if the caller's role isn't listed. Handlers additionally enforce row ownership (a teacher can only touch their own students; a student only themselves). A unit test fails if any route lacks a role declaration.
 - **Schema is owned by migrations.** No table is created or altered at request time.
-- **One course catalog** — [`public/data/courses.js`](public/data/courses.js) is imported by both the browser and the API, so fees can't disagree.
-- **No HTML strings in the UI.** Every element is built with `h()` ([`js/core/dom.js`](public/js/core/dom.js)), which inserts text as text nodes, filters URL attributes, and refuses `on*`/`style`/`innerHTML`. Clicks route through `data-action` delegation. A lint test fails the build on `innerHTML`, inline handlers, inline styles or inline scripts anywhere under `public/`.
+- **One course catalog** — [`src/data/courses.ts`](src/data/courses.ts) is imported by both the browser and the API, so fees can't disagree.
+- **No HTML strings in the UI.** Every element is built with `h()` ([`src/js/core/dom.ts`](src/js/core/dom.ts), compiled to `public/js/core/dom.js`), which inserts text as text nodes, filters URL attributes, and refuses `on*`/`style`/`innerHTML`. Clicks route through `data-action` delegation. A lint test fails the build on `innerHTML`, inline handlers, inline styles or inline scripts anywhere under `public/`.
 - **Center time.** "Today" is computed in `CENTER_TZ` (default `Asia/Dhaka`) on both client and server, so attendance marked after midnight local time lands on the right date.
 
 ### Repository layout
 
 ```
-public/                      ← the only thing deployed
+public/                      ← the only thing deployed; browser JavaScript is generated from src/
   index.html                 sign in / sign up
   admin-dashboard.html       staff app shell (admins + faculty)
   student-dashboard.html     student app shell
@@ -100,8 +100,11 @@ public/                      ← the only thing deployed
   styles/app.css             one token-based stylesheet
   _headers  _redirects  sw.js  manifest.json
 functions/
-  api/[[path]].js            dispatcher
+  api/[[path]].ts            dispatcher
   _lib/                      routes, http, auth, users, students, money, attendance, comms, settings, admin, catalog, time
+src/
+  data/                      shared course catalog and center details
+  js/                        browser app and service worker source
 migrations/                  0001 … 0014 (D1, applied in order)
 scripts/                     tests, e2e runner, demo seed, route printer
 docs/                        screenshots, design spec and implementation plan
@@ -130,11 +133,11 @@ balance  = users.fees_charged − credited
 - Payments and discounts can't exceed the balance; refunds can't exceed what was paid; a correction needs a reason and may be negative (adds back to the balance). Mistakes are fixed by adding a correction, so history is never rewritten.
 - A correction made from a ledger row ("Correct…") points at that row (`corrects_id`) and adjusts what it corrects: a corrected payment or refund changes *paid* and *collected*, a corrected discount changes *discount*. A correction with no target is a fee adjustment.
 - Installment plans cover the whole course fee. Credited money is applied to installments in due-date order; fully covered ⇒ *paid*, otherwise *overdue* if past due, else *due*.
-- Migration `0014` turned the old totals into ledger rows of the matching kind — the legacy discount as a `discount` row, paid amounts missing from `payments` as a `payment` (or `refund` if the total had been lowered) — so every balance, paid and discount figure was identical before and after (covered by `scripts/test-migration.mjs`).
+- Migration `0014` turned the old totals into ledger rows of the matching kind — the legacy discount as a `discount` row, paid amounts missing from `payments` as a `payment` (or `refund` if the total had been lowered) — so every balance, paid and discount figure was identical before and after (covered by `scripts/test-migration.ts`).
 
 ## API
 
-All endpoints are JSON under `/api`. Errors are `{ "error": "message", "field"?: "inputName" }` with a meaningful status (400 validation, 401 not signed in, 403 not allowed, 404, 409 conflict, 429 rate limited). This table is generated from [`routes.js`](functions/_lib/routes.js) by `node scripts/print-routes.mjs`.
+All endpoints are JSON under `/api`. Errors are `{ "error": "message", "field"?: "inputName" }` with a meaningful status (400 validation, 401 not signed in, 403 not allowed, 404, 409 conflict, 429 rate limited). This table is generated from [`routes.ts`](functions/_lib/routes.ts) by `npx tsx scripts/print-routes.ts`.
 
 | Method | Path | Who may call it |
 |---|---|---|
@@ -198,7 +201,7 @@ All endpoints are JSON under `/api`. Errors are `{ "error": "message", "field"?:
 
 ## Getting started
 
-Requires Node 20+ and a Cloudflare account (free plan is fine).
+Requires Node 22.5+ and a Cloudflare account (free plan is fine). The local checks use Node's `node:sqlite` module.
 
 ```bash
 git clone https://github.com/intelQong/Loomis-LMS.git
@@ -212,7 +215,7 @@ npm run d1:migrate:local      # create the local database
 npm run dev                   # http://127.0.0.1:8788
 ```
 
-Sign up with your `SUPER_ADMIN_EMAIL` and sign in — you are promoted to admin automatically. To explore with realistic data instead, start the server with `SUPER_ADMIN_EMAIL=boss@loomis.test` and run `node scripts/seed-demo.mjs http://127.0.0.1:8788` (8 students, 2 teachers, payments, a plan with an overdue installment, attendance, messages; password `password123`). The seed script refuses non-local URLs.
+Sign up with your `SUPER_ADMIN_EMAIL` and sign in — you are promoted to admin automatically. To explore with realistic data instead, start the server with `SUPER_ADMIN_EMAIL=boss@loomis.test` and run `npx tsx scripts/seed-demo.ts http://127.0.0.1:8788` (8 students, 2 teachers, payments, a plan with an overdue installment, attendance, messages; password `password123`). The seed script refuses non-local URLs.
 
 ### Configuration
 
@@ -247,11 +250,12 @@ npm run deploy                # wrangler pages deploy public
 ## Testing
 
 ```bash
-npm run check       # syntax, every migration on an empty DB, HTML, and all scripts/test-*.mjs
-npm run test:e2e    # starts wrangler on a throwaway database and runs the end-to-end suite
+npm run build       # compile TypeScript browser source before checks and E2E
+npm run check       # type-checks, applies every migration to an empty DB, checks HTML, and runs all scripts/test-*.ts
+npm run test:e2e    # starts wrangler with an isolated .build/e2e database and runs the end-to-end suite
 ```
 
-Unit tests drive the real API handlers against an in-memory SQLite stand-in for D1 (`scripts/lib/d1.mjs`), so they run in about a second: auth and session expiry, the route/permission table, ledger arithmetic and API rules, installment allocation, the balance-preserving migration, center-timezone dates, attendance scoping and alerts, onboarding and course messages, server-side URL validation, display formatting, and the no-HTML-strings lint. The e2e suite runs the same flows against real wrangler + D1.
+Unit tests drive the real API handlers against an in-memory SQLite stand-in for D1 (`scripts/lib/d1.ts`), so they run in about a second: auth and session expiry, the route/permission table, ledger arithmetic and API rules, installment allocation, the balance-preserving migration, center-timezone dates, attendance scoping and alerts, onboarding and course messages, server-side URL validation, display formatting, and the no-HTML-strings lint. The e2e suite runs the same flows against real wrangler + D1.
 
 ## Documentation
 

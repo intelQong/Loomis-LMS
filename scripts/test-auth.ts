@@ -1,7 +1,7 @@
-// Auth/session behaviour against an in-memory D1. Run: node scripts/test-auth.mjs
+// Auth/session behaviour against an in-memory D1. Run: tsx scripts/test-auth.ts
 import assert from 'node:assert/strict';
 import { onRequest } from '../functions/api/[[path]].js';
-import { createDb, client } from './lib/d1.mjs';
+import { createDb, client } from './lib/d1.js';
 
 const { DB } = createDb();
 const env = { DB, SUPER_ADMIN_EMAIL: 'boss@lms.test' };

@@ -1,27 +1,27 @@
 // The browser code never builds HTML from strings, so user data can't become markup.
-// Run: node scripts/test-frontend-lint.mjs
+// Run: tsx scripts/test-frontend-lint.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
 // Legacy files still being replaced; this list must be empty when the redesign lands.
-const LEGACY = new Set([]);
+const LEGACY = new Set<string>();
 
-const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
+const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
   e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
-const files = [
+const files: string[] = [
   ...walk('src').filter(f => /\.ts$/.test(f)),
   ...walk('public').filter(f => /\.(html|js)$/.test(f))
 ].filter(f => !LEGACY.has(f));
 
-const rules = [
+const rules: Array<[RegExp, string]> = [
   [/\.innerHTML\s*=(?!\s*''\s*;)/, 'assigns innerHTML'],
   [/\.outerHTML\s*=|insertAdjacentHTML|document\.write/, 'writes HTML strings'],
   [/<[a-z][^>]*\son[a-z]+\s*=/i, 'inline event handler attribute'],
   [/\bstyle\s*=\s*["']/i, 'inline style attribute'],
   [/<script(?![^>]*\bsrc=)[^>]*>/i, 'inline <script> block']
 ];
-const problems = [];
+const problems: string[] = [];
 for (const file of files) {
   const lines = fs.readFileSync(file, 'utf8').split('\n');
   lines.forEach((line, i) => {

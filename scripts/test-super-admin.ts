@@ -1,10 +1,13 @@
-// Super admin gating must fail closed. Run: node scripts/test-super-admin.mjs
+// Super admin gating must fail closed. Run: tsx scripts/test-super-admin.ts
 import assert from 'node:assert/strict';
 import { onRequest, isSuperAdminEmail } from '../functions/api/[[path]].js';
 
 // onRequest is what loads SUPER_ADMIN_EMAIL from env, so drive config through it.
-const configure = (env) =>
-  onRequest({ request: new Request('https://example.test/api/auth/me'), env });
+const configure = (env: Record<string, unknown>) =>
+  onRequest({
+    request: new Request('https://example.test/api/auth/me'),
+    env
+  } as unknown as Parameters<typeof onRequest>[0]);
 
 await configure({});
 assert.equal(isSuperAdminEmail('admin@example.com'), false, 'placeholder must not be claimable');

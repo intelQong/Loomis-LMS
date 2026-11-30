@@ -1,4 +1,4 @@
-// "Today" is the center's date, not UTC's. Run: node scripts/test-time.mjs
+// "Today" is the center's date, not UTC's. Run: tsx scripts/test-time.ts
 import assert from 'node:assert/strict';
 import { centerToday, centerWeekday, daysAgo, classDayTokens } from '../functions/_lib/time.js';
 
