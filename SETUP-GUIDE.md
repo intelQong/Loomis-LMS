@@ -28,12 +28,12 @@ loomis-lms/
 │   ├── data/courses.js        ← Course catalog and fees (edit here)
 │   ├── data/center.js         ← Center name, address, phone, WhatsApp
 │   ├── js/  styles/  assets/
-├── functions/api/[[path]].js  ← API entry (routes in functions/_lib/routes.js)
+├── functions/api/[[path]].ts  ← API entry (routes in functions/_lib/routes.ts)
 ├── migrations/                ← D1 schema, applied in order (0001 … 0014)
-└── wrangler.toml              ← D1 binding; pages_build_output_dir = "public"
+└── wrangler.toml              ← Pages configuration and build output settings
 ```
 
-> **Dashboard (Git integration) users:** in Cloudflare Pages → your project → Settings → Builds, set **Build output directory** to `public`. Deploying the repository root would publish source files.
+> **Dashboard (Git integration) users:** in Cloudflare Pages → your project → Settings → Builds, set **Build command** to `npm ci && npm run build` and **Build output directory** to `public/`. The build compiles TypeScript browser assets; deploying the repository root would publish source files instead.
 
 
 ---
@@ -61,15 +61,17 @@ The repository includes `.github/workflows/` for CI, D1 setup, and Cloudflare Pa
 
 ---
 
-## Step 1: Install Wrangler Locally
+## Step 1: Install the Project Dependencies
+
+Use Node.js 22.13 or newer. Wrangler is already declared as a development dependency, so install the exact versions from the lockfile:
 
 ```bash
-npm create cloudflare@latest -- --help
-npm install --save-dev wrangler
+npm ci
+npm run build
 npx wrangler login
 ```
 
-If you do not want to add a `package.json`, you can also run Wrangler directly with `npx wrangler ...`.
+The build compiles browser TypeScript into `public/`. Do not replace the lockfile install with `npm install` or add a runtime dependency.
 
 ---
 
@@ -136,7 +138,9 @@ npx wrangler d1 execute loomis_lms --remote --command "SELECT id, email FROM use
 ## Step 6: Run Locally
 
 ```bash
-npx wrangler pages dev . --d1 DB=loomis_lms
+npm ci
+npm run build
+npx wrangler pages dev public --d1 DB=loomis_lms
 ```
 
 Then open the local URL printed by Wrangler.
@@ -152,8 +156,8 @@ Then open the local URL printed by Wrangler.
 3. Connect the GitHub repository.
 4. Build settings:
    - Framework preset: **None**
-   - Build command: leave empty, or use `echo "No build required"`
-   - Build output directory: `/` or `.`
+   - Build command: `npm ci && npm run build`
+   - Build output directory: `public/`
 5. Deploy.
 6. Pages project → Settings → Functions → D1 database bindings.
 7. Add binding:
@@ -164,10 +168,12 @@ Then open the local URL printed by Wrangler.
 ### Option B: Wrangler Direct Deploy
 
 ```bash
-npx wrangler pages deploy . --project-name loomis-lms
+npm ci
+npm run build
+npx wrangler pages deploy public --project-name loomis-lms
 ```
 
-If this is the first deploy, follow the prompts to create the Pages project. Make sure the production Pages project has the `DB` D1 binding.
+Wrangler publishes only the built `public/` directory; never deploy `.` or the repository root. If this is the first deploy, follow the prompts to create the Pages project. Make sure the production Pages project has the `DB` D1 binding.
 
 ---
 
@@ -221,10 +227,10 @@ The `--yes` flag allows GitHub Actions to install Wrangler non-interactively, wh
 ## Upgrading to the ledger version (migration 0014)
 
 1. **Back up first:** `npx wrangler d1 export loomis_lms --remote --output backup.sql`
-2. Apply migrations (Actions → *Cloudflare D1 Setup* with `apply_migrations=true`, or `npm run d1:migrate:remote`).
+2. Apply migrations (Actions → **Cloudflare D1 Setup** with `apply_migrations=true`, or `npm run d1:migrate:remote`).
    Migration 0014 turns payments into an append-only ledger and adds one "Opening balance" correction per student, so every balance stays the same.
    If it fails with `no such column: discount`, your database never ran the old admin student list; run
    `npx wrangler d1 execute loomis_lms --remote --command "ALTER TABLE users ADD COLUMN discount INTEGER NOT NULL DEFAULT 0"` and apply again.
-3. Set the build output directory to `public` (see above) and redeploy.
+3. Configure the dashboard build command as `npm ci && npm run build`, set the build output directory to `public/` (see above), and redeploy. For Wrangler, run the build first and deploy `public/` only.
 4. Optional: set `CENTER_TZ` (default `Asia/Dhaka`) under Settings → Variables if your center is elsewhere.
 5. Check a few students' balances. To roll back, import `backup.sql` into a fresh database and point the `DB` binding at it.
